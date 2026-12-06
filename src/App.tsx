@@ -63,7 +63,7 @@ export default function App() {
         await ensureProfile(s.mode, n);
         await accrueAllowance(s.mode, n);
         if (s.mode === 'live') {
-          const hasKey = s.provider === 'apifootball' ? !!s.afKey : !!s.oaKey;
+          const hasKey = s.provider === 'robot' || (s.provider === 'apifootball' ? !!s.afKey : !!s.oaKey);
           if (hasKey) {
             if (opts.force) setRefreshing(true);
             const r = await liveRefresh(s, n, opts.force);

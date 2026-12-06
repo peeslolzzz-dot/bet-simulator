@@ -5,7 +5,13 @@ import type { LeagueCode, Profile } from '../core/types';
 import { AF_DEFAULT_BASE } from '../data/apiFootball';
 
 export type Lang = 'en' | 'no';
-export type LiveProvider = 'apifootball' | 'oddsapi';
+/** 'robot' = data published by the GitHub data robot (no key in the browser). */
+export type LiveProvider = 'robot' | 'apifootball' | 'oddsapi';
+
+/** Which fixture source a provider's data is stored under. */
+export const sourceOf = (p: LiveProvider) => (p === 'apifootball' ? 'apifootball' : 'oddsapi');
+/** The robot's file is small and same-site, so it is checked often. */
+export const ROBOT_REFRESH_MS = 10 * 60_000;
 export type LimitKey = 'betsPerDay' | 'stakePerDay' | 'stakePerBet' | 'minutesPerDay';
 export type Limits = Record<LimitKey, number | null>;
 
@@ -41,7 +47,7 @@ export const useSettings = create<Settings>()(
     (set, get) => ({
       lang: navigator.language?.toLowerCase().startsWith('n') ? 'no' : 'en',
       mode: 'demo',
-      provider: 'apifootball',
+      provider: 'robot',
       afKey: '',
       afBase: AF_DEFAULT_BASE,
       oaKey: '',
@@ -79,7 +85,15 @@ export const useSettings = create<Settings>()(
         if (changed) set({ limits: nextLimits, pendingLimits: nextPending });
       },
     }),
-    { name: 'pitchwise-settings', version: 1 },
+    {
+      name: 'pitchwise-settings',
+      version: 2,
+      // v2: the GitHub data robot became the default live source (unless a key was already set up)
+      migrate: (old: any, version) => {
+        if (version < 2 && old && !(old.provider === 'apifootball' && old.afKey) && !(old.provider === 'oddsapi' && old.oaKey)) old.provider = 'robot';
+        return old;
+      },
+    },
   ),
 );
 

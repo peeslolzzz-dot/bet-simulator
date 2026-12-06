@@ -9,6 +9,8 @@ import { afH2H, fetchAfResults, refreshApiFootball } from './apiFootball';
 import { db, kvGet, kvSet } from './db';
 import { demoFixtureById, demoH2H, demoStandings, type H2HRow, type StandingRow } from './demo/generator';
 import { fetchOaScores, refreshOddsApi } from './oddsApi';
+import { refreshFromRobot } from './robotFeed';
+import { ROBOT_REFRESH_MS } from '../state/settings';
 
 // ---------- profile & bankroll ----------
 export async function ensureProfile(profile: Profile, now: number) {
@@ -79,10 +81,13 @@ export interface RefreshResult {
 
 export async function liveRefresh(s: Settings, now: number, force = false): Promise<RefreshResult> {
   const last = (await kvGet<number>(`refresh:last:${s.provider}`)) ?? 0;
-  if (!force && now - last < s.refreshHours * 3600_000) return { ok: true, message: 'fresh' };
+  const every = s.provider === 'robot' ? ROBOT_REFRESH_MS : s.refreshHours * 3600_000;
+  if (!force && now - last < every) return { ok: true, message: 'fresh' };
   try {
     const r =
-      s.provider === 'apifootball'
+      s.provider === 'robot'
+        ? await refreshFromRobot(now)
+        : s.provider === 'apifootball'
         ? await refreshApiFootball({ key: s.afKey, base: s.afBase }, s.leagues, now)
         : await refreshOddsApi({ key: s.oaKey, regions: s.oaRegions, spreads: s.oaSpreads }, s.leagues, now);
     await kvSet(`refresh:last:${s.provider}`, now);
@@ -98,6 +103,8 @@ export async function liveRefresh(s: Settings, now: number, force = false): Prom
 
 /** Look up results for open predictions whose matches should be over. */
 export async function liveFetchResults(s: Settings, now: number, force = false): Promise<RefreshResult> {
+  // the robot's file already carries results
+  if (s.provider === 'robot') return { ok: true, message: 'from robot' };
   const last = (await kvGet<number>(`results:last:${s.provider}`)) ?? 0;
   if (!force && now - last < 30 * 60_000) return { ok: true, message: 'fresh' };
   const bets = await db.bets.where('profile').equals('live').filter((b) => b.legs.some((l) => !l.result)).toArray();

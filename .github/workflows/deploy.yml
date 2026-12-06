@@ -1,17 +1,22 @@
 name: Deploy to GitHub Pages
 
-# Builds the app and publishes it to the gh-pages branch, which GitHub Pages serves.
+# Builds the app, runs the data robot (fixtures, odds and results from The Odds API) and
+# publishes everything to the gh-pages branch, which GitHub Pages serves.
+# Runs on every push to main, every 3 hours, and on demand (Actions → Run workflow).
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# never run two at once (both would publish); queue instead of cancelling a running robot
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -24,12 +29,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        if: github.event_name != 'schedule'
       - run: npm run build
+      - name: Get the previously published data
+        run: |
+          if git fetch -q --depth=1 origin gh-pages; then
+            git show FETCH_HEAD:data/live.json > "$RUNNER_TEMP/prev.json" 2>/dev/null || echo "No previous data"
+          fi
+      - name: Run the data robot
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: npx vite-node scripts/robot.ts "$RUNNER_TEMP/prev.json" dist/data/live.json
       - name: Publish to gh-pages
         run: |
           cd dist
           touch .nojekyll
           git init -q -b gh-pages
           git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Publish ${GITHUB_SHA::7}"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Publish ${GITHUB_SHA::7} ($GITHUB_EVENT_NAME)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

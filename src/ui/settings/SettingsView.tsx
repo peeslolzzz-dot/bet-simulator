@@ -6,6 +6,7 @@ import type { LeagueCode } from '../../core/types';
 import { afTestConnection, AF_DEFAULT_BASE } from '../../data/apiFootball';
 import { db, kvGet } from '../../data/db';
 import { getUsage, type Usage } from '../../data/http';
+import type { FeedInfo } from '../../data/robotFeed';
 import { exportData, importData, resetProfile, todayUsage, type DayUsage } from '../../data/sync';
 import { useI18n } from '../../i18n';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
@@ -30,7 +31,10 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
   useEffect(() => {
     getUsage(s.provider === 'apifootball' ? 'af' : 'oa').then(setUsage);
     todayUsage(s.mode, now).then(setDay);
-    navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
+    navigator.storage
+      ?.persisted?.()
+      .then(setPersisted)
+      .catch(() => setPersisted(null));
   }, [s.provider, s.mode, now, lastRefresh]);
 
   const switchMode = (mode: 'demo' | 'live') => {
@@ -86,7 +90,11 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
         label={label}
         value={s.limits[k]}
         onSave={(v) => s.setLimit(k, v)}
-        pending={pending ? t('settings.pending', { value: pending.value === null ? t('settings.noLimit') : String(pending.value), time: f.dateTime(pending.at) }) : undefined}
+        pending={
+          pending
+            ? t('settings.pending', { value: pending.value === null ? t('settings.noLimit') : String(pending.value), time: f.dateTime(pending.at) })
+            : undefined
+        }
       />
     );
   };
@@ -113,7 +121,10 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
                 <button
                   key={m}
                   onClick={() => switchMode(m)}
-                  className={cx('rounded-xl border p-3 text-left transition-colors', s.mode === m ? 'border-chalk/70 bg-chalk/8' : 'border-line hover:border-line2')}
+                  className={cx(
+                    'rounded-xl border p-3 text-left transition-colors',
+                    s.mode === m ? 'border-chalk/70 bg-chalk/8' : 'border-line hover:border-line2',
+                  )}
                 >
                   <div className="flex items-center gap-2 font-semibold">
                     {m === 'demo' ? t('settings.demo') : t('settings.live')}
@@ -131,63 +142,72 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
                     value={s.provider}
                     onChange={(v) => s.set({ provider: v })}
                     options={[
+                      { value: 'robot', label: t('settings.robot') },
                       { value: 'apifootball', label: 'API-Football' },
                       { value: 'oddsapi', label: 'The Odds API' },
                     ]}
                   />
-                  <p className="mt-1.5 text-xs text-muted">{s.provider === 'apifootball' ? t('settings.afDesc') : t('settings.oaDesc')}</p>
+                  <p className="mt-1.5 text-xs text-muted">
+                    {s.provider === 'robot' ? t('settings.robotDesc') : s.provider === 'apifootball' ? t('settings.afDesc') : t('settings.oaDesc')}
+                  </p>
                 </Field>
-                <Field label={t('settings.apiKey')} hint={t('settings.keyStored')}>
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={s.provider === 'apifootball' ? s.afKey : s.oaKey}
-                    onChange={(e) => s.set(s.provider === 'apifootball' ? { afKey: e.target.value.trim() } : { oaKey: e.target.value.trim() })}
-                    placeholder={s.provider === 'apifootball' ? 'dashboard.api-football.com' : 'the-odds-api.com'}
-                  />
-                </Field>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={test} disabled={testing}>
-                    {t('settings.test')}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => onRefresh()}>
-                    {t('settings.refreshNow')}
-                  </Button>
-                </div>
-                <div className="space-y-1 text-xs text-muted">
-                  {usage && (
-                    <p className="num">
-                      {s.provider === 'apifootball' ? t('settings.usageAf', { n: usage.count }) : t('settings.usageOa', { n: usage.count })}
-                      {usage.remaining !== undefined && ` · ${t('settings.usageRemaining', { n: usage.remaining })}`}
-                    </p>
-                  )}
-                  {lastRefresh ? <p className="num">{t('settings.lastRefresh', { time: f.dateTime(lastRefresh) })}</p> : null}
-                  {lastErr && (
-                    <p className="text-loss">
-                      {t('settings.lastError')}: {lastErr.message}
-                    </p>
-                  )}
-                </div>
-                <Field label={t('settings.refreshEvery')}>
-                  <Segmented
-                    value={String(s.refreshHours)}
-                    onChange={(v) => s.set({ refreshHours: Number(v) })}
-                    options={[3, 6, 12, 24].map((h) => ({ value: String(h), label: t('settings.hours', { n: h }) }))}
-                  />
-                </Field>
-                <details>
-                  <summary className="cursor-pointer text-sm text-muted hover:text-ink">{t('settings.advanced')}</summary>
-                  <div className="mt-3 space-y-3">
-                    {s.provider === 'apifootball' ? (
-                      <Field label={t('settings.proxy')}>
-                        <Input value={s.afBase} onChange={(e) => s.set({ afBase: e.target.value.trim() || AF_DEFAULT_BASE })} spellCheck={false} />
-                      </Field>
-                    ) : (
-                      <Toggle checked={s.oaSpreads} onChange={(v) => s.set({ oaSpreads: v })} label={t('settings.spreads')} />
-                    )}
-                  </div>
-                </details>
+                {s.provider === 'robot' ? (
+                  <RobotPanel now={now} onRefresh={onRefresh} lastErr={lastErr} />
+                ) : (
+                  <>
+                    <Field label={t('settings.apiKey')} hint={t('settings.keyStored')}>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={s.provider === 'apifootball' ? s.afKey : s.oaKey}
+                        onChange={(e) => s.set(s.provider === 'apifootball' ? { afKey: e.target.value.trim() } : { oaKey: e.target.value.trim() })}
+                        placeholder={s.provider === 'apifootball' ? 'dashboard.api-football.com' : 'the-odds-api.com'}
+                      />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" size="sm" onClick={test} disabled={testing}>
+                        {t('settings.test')}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => onRefresh()}>
+                        {t('settings.refreshNow')}
+                      </Button>
+                    </div>
+                    <div className="space-y-1 text-xs text-muted">
+                      {usage && (
+                        <p className="num">
+                          {s.provider === 'apifootball' ? t('settings.usageAf', { n: usage.count }) : t('settings.usageOa', { n: usage.count })}
+                          {usage.remaining !== undefined && ` · ${t('settings.usageRemaining', { n: usage.remaining })}`}
+                        </p>
+                      )}
+                      {lastRefresh ? <p className="num">{t('settings.lastRefresh', { time: f.dateTime(lastRefresh) })}</p> : null}
+                      {lastErr && (
+                        <p className="text-loss">
+                          {t('settings.lastError')}: {lastErr.message}
+                        </p>
+                      )}
+                    </div>
+                    <Field label={t('settings.refreshEvery')}>
+                      <Segmented
+                        value={String(s.refreshHours)}
+                        onChange={(v) => s.set({ refreshHours: Number(v) })}
+                        options={[3, 6, 12, 24].map((h) => ({ value: String(h), label: t('settings.hours', { n: h }) }))}
+                      />
+                    </Field>
+                    <details>
+                      <summary className="cursor-pointer text-sm text-muted hover:text-ink">{t('settings.advanced')}</summary>
+                      <div className="mt-3 space-y-3">
+                        {s.provider === 'apifootball' ? (
+                          <Field label={t('settings.proxy')}>
+                            <Input value={s.afBase} onChange={(e) => s.set({ afBase: e.target.value.trim() || AF_DEFAULT_BASE })} spellCheck={false} />
+                          </Field>
+                        ) : (
+                          <Toggle checked={s.oaSpreads} onChange={(v) => s.set({ oaSpreads: v })} label={t('settings.spreads')} />
+                        )}
+                      </div>
+                    </details>
+                  </>
+                )}
               </div>
             )}
 
@@ -214,6 +234,7 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
 
           <Card title={t('settings.bankroll')}>
             <p className="text-sm text-muted">{t('settings.bankrollText')}</p>
+            <p className="mt-2 text-sm text-muted">{t('settings.houseEdge')}</p>
           </Card>
         </div>
 
@@ -238,7 +259,13 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
               <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
                 <Upload size={15} /> {t('settings.import')}
               </Button>
-              <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && doImport(e.target.files[0])} />
+              <input
+                ref={file}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => e.target.files?.[0] && doImport(e.target.files[0])}
+              />
             </div>
             {persisted !== null && <p className="mt-3 text-xs text-muted">{persisted ? t('settings.persisted') : t('settings.notPersisted')}</p>}
           </Card>
@@ -284,7 +311,11 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
                   </Button>
                 </div>
               ) : (
-                <Button variant="danger" size="sm" onClick={() => setConfirm({ text: t('settings.resetLiveText'), run: () => s.set({ resetRequestedAt: Date.now() }) })}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setConfirm({ text: t('settings.resetLiveText'), run: () => s.set({ resetRequestedAt: Date.now() }) })}
+                >
                   {t('settings.requestReset')}
                 </Button>
               )}
@@ -295,7 +326,12 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
             <p className="text-sm text-muted">{t('settings.aboutText')}</p>
             <p className="mt-3 text-sm text-muted">
               {t('settings.help')}{' '}
-              <a href="https://hjelpelinjen.no" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink underline underline-offset-2">
+              <a
+                href="https://hjelpelinjen.no"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-ink underline underline-offset-2"
+              >
                 hjelpelinjen.no <ExternalLink size={13} />
               </a>
             </p>
@@ -342,5 +378,55 @@ function LimitInput({ label, value, onSave, pending }: { label: string; value: n
         )}
       </div>
     </Field>
+  );
+}
+
+function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () => Promise<void>; lastErr?: { at: number; message: string } | null }) {
+  const { t, f } = useI18n();
+  const info = useLiveQuery(() => kvGet<FeedInfo>('robot:info'), [now]);
+  const st = info?.status;
+  const stale = info && now - info.generatedAt > 12 * 3600_000;
+  const needsSetup = !info || st?.noKey;
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1 text-xs text-muted">
+        {info ? (
+          <>
+            <p className="num">{t('settings.robotPublished', { time: f.dateTime(info.generatedAt) })}</p>
+            <p className="num">{t('settings.robotChecked', { time: f.dateTime(info.checkedAt) })}</p>
+            {st?.remaining !== undefined && <p className="num">{t('settings.robotCredits', { n: st.remaining })}</p>}
+            {!!st?.activeLeagues?.length && (
+              <p>{t('settings.robotInSeason', { list: st.activeLeagues.map((c) => LEAGUES.find((l) => l.code === c)?.name ?? c).join(', ') })}</p>
+            )}
+          </>
+        ) : (
+          <p>{t('settings.robotNoData')}</p>
+        )}
+        {st?.noKey && <p className="text-warn">{t('settings.robotNoKey')}</p>}
+        {st?.error && !st.noKey && (
+          <p className="text-loss">
+            {t('settings.robotProblem')}: {st.error}
+          </p>
+        )}
+        {stale && !st?.noKey && <p className="text-warn">{t('settings.robotStale')}</p>}
+        {lastErr && (
+          <p className="text-loss">
+            {t('settings.lastError')}: {lastErr.message}
+          </p>
+        )}
+      </div>
+      <Button variant="outline" size="sm" onClick={() => onRefresh()}>
+        {t('settings.refreshNow')}
+      </Button>
+      <details open={needsSetup} className="rounded-xl border border-line p-3">
+        <summary className="cursor-pointer text-sm font-medium">{t('settings.robotSetup')}</summary>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted">
+          <li>{t('settings.robotStep1')}</li>
+          <li>{t('settings.robotStep2')}</li>
+          <li>{t('settings.robotStep3')}</li>
+          <li>{t('settings.robotStep4')}</li>
+        </ol>
+      </details>
+    </div>
   );
 }

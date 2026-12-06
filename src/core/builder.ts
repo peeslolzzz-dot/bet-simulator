@@ -1,7 +1,7 @@
 // Bet Builder: several selections on the same match, priced from their joint probability
 // (not by multiplying odds), so correlated picks such as "Home win + Over 2.5" are priced realistically.
 import { MAX_GOALS, scoreMatrix, type ScoreMatrix } from './model';
-import { canPush, evaluate, groupOf, roundOdds } from './markets';
+import { HOUSE_EDGE, canPush, evaluate, groupOf, roundOddsDown } from './markets';
 import type { Fixture } from './types';
 
 export const BUILDER_MAX_SELECTIONS = 6;
@@ -55,7 +55,7 @@ export function priceBuilder(keys: string[], fx: Fixture): BuilderPrice {
       if (without - prob < 1e-9) return { ok: false, error: 'redundant', key: k };
     }
   }
-  const margin = fx.margin ?? 0.05;
-  const odds = Math.min(BUILDER_MAX_ODDS, roundOdds(1 / (prob * Math.pow(1 + margin, keys.length))));
+  const margin = Math.max(HOUSE_EDGE, fx.margin ?? HOUSE_EDGE);
+  const odds = Math.min(BUILDER_MAX_ODDS, roundOddsDown(1 / (prob * Math.pow(1 + margin, keys.length))));
   return { ok: true, prob, odds };
 }

@@ -4,7 +4,7 @@ import { balanceOf } from '../core/bankroll';
 import type { Bet, Fixture, LedgerEntry, Profile } from '../core/types';
 import { db } from '../data/db';
 import { demoFixtureById, demoFixtures } from '../data/demo/generator';
-import { nowFor, useSettings } from '../state/settings';
+import { nowFor, sourceOf, useSettings } from '../state/settings';
 
 /** Current time for the active profile (demo mode can run ahead of real time). Re-renders every 30 s. */
 export function useNow(): number {
@@ -35,7 +35,7 @@ export function useFixtures(now: number): { list: Fixture[]; loading: boolean } 
         ? db.fixtures
             .where('kickoff')
             .above(minute * 60_000 - 6 * 3600_000)
-            .filter((f) => f.source === provider && leagues.includes(f.league))
+            .filter((f) => f.source === sourceOf(provider) && leagues.includes(f.league))
             .sortBy('kickoff')
         : Promise.resolve([] as Fixture[]),
     [mode, provider, leagues.join(','), Math.floor(minute / 5)],

@@ -3,11 +3,13 @@
 // and fills markets the source does not provide (e.g. BTTS) from the model.
 import { fitModel, scoreMatrix } from '../core/model';
 import {
+  HOUSE_EDGE,
   OU_LINES,
   counterpartOf,
   devig,
   distribution,
   fairOddsFromDist,
+  houseOdds,
   key1x2,
   keyAH,
   keyOU,
@@ -31,6 +33,11 @@ function median(xs: number[]): number {
 }
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Shade a market whose combined margin is thinner than the house edge. */
+function withEdge(odds: number[], probs: number[], overround: number): number[] {
+  return overround >= HOUSE_EDGE ? odds : probs.map((p, i) => Math.min(odds[i], houseOdds(p, HOUSE_EDGE)));
+}
 
 /**
  * Pair Asian-handicap prices from one bookmaker. Providers differ in how they sign the away
@@ -76,10 +83,11 @@ export function buildSelections(raw: RawOdds): Priced {
   if (!h || !d || !a) return { selections: [] };
   const x = devig([h, d, a]);
   if (x.overround < -0.03 || x.overround > 0.25) return { selections: [] };
-  const margin = Math.max(0.02, x.overround);
-  sels.push({ key: key1x2('H'), odds: h, fair: x.probs[0], src: 'market' });
-  sels.push({ key: key1x2('D'), odds: d, fair: x.probs[1], src: 'market' });
-  sels.push({ key: key1x2('A'), odds: a, fair: x.probs[2], src: 'market' });
+  const margin = Math.max(HOUSE_EDGE, x.overround);
+  const [oh, od, oa] = withEdge([h, d, a], x.probs, x.overround);
+  sels.push({ key: key1x2('H'), odds: oh, fair: x.probs[0], src: 'market' });
+  sels.push({ key: key1x2('D'), odds: od, fair: x.probs[1], src: 'market' });
+  sels.push({ key: key1x2('A'), odds: oa, fair: x.probs[2], src: 'market' });
 
   // two-way markets
   const done = new Set<string>();
@@ -89,8 +97,9 @@ export function buildSelections(raw: RawOdds): Priced {
     if (!c || !med.has(c)) continue;
     const y = devig([o, med.get(c)!]);
     if (y.overround < -0.02 || y.overround > 0.2) continue;
-    sels.push({ key: k, odds: o, fair: y.probs[0], src: 'market' });
-    sels.push({ key: c, odds: med.get(c)!, fair: y.probs[1], src: 'market' });
+    const [ok, oc] = withEdge([o, med.get(c)!], y.probs, y.overround);
+    sels.push({ key: k, odds: ok, fair: y.probs[0], src: 'market' });
+    sels.push({ key: c, odds: oc, fair: y.probs[1], src: 'market' });
     done.add(k);
     done.add(c);
   }

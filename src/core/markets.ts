@@ -171,6 +171,22 @@ export function roundOdds(o: number): number {
   return Math.round(o * 4) / 4;
 }
 
+/** Minimum bookmaker margin (overround) on every market: the house edge. With 5 % the
+ *  expected return is about 95 kr per 100 kr staked, like a real bookmaker. */
+export const HOUSE_EDGE = 0.05;
+
+/** Odds rounded *down* to the usual price grid, so rounding never favours the player. */
+export function roundOddsDown(o: number): number {
+  if (!isFinite(o) || o > 1000) return 1000;
+  const step = o < 2 ? 0.01 : o < 5 ? 0.02 : o < 10 ? 0.05 : 0.25;
+  return Math.max(1.01, Math.round(Math.floor(o / step + 1e-9) * step * 100) / 100);
+}
+
+/** Price for a fair probability with the given margin (at least the house edge). */
+export function houseOdds(fair: number, margin: number): number {
+  return roundOddsDown(1 / (fair * (1 + Math.max(HOUSE_EDGE, margin))));
+}
+
 /** Proportional de-margining of a set of mutually exclusive odds. Returns probabilities and the overround. */
 export function devig(odds: number[]): { probs: number[]; overround: number } {
   const inv = odds.map((o) => 1 / o);
@@ -187,7 +203,7 @@ export function modelSelections(p: ModelParams, margin: number): Selection[] {
   const o = outcomeProbs(m);
   const push = (key: string, fair: number, mult = 1) => {
     if (fair <= 0.004 || fair >= 0.995) return;
-    const odds = roundOdds(1 / (fair * (1 + margin * mult)));
+    const odds = houseOdds(fair, margin * mult);
     if (odds < 1.02 || odds > 101) return;
     out.push({ key, odds, fair, src: 'model' });
   };
@@ -241,8 +257,8 @@ function ahSelections(m: ScoreMatrix, margin: number): Selection[] {
     const s = fh + fa;
     const ph = fh / s,
       pa = fa / s;
-    const oh = roundOdds(1 / (ph * (1 + margin)));
-    const oa = roundOdds(1 / (pa * (1 + margin)));
+    const oh = houseOdds(ph, margin);
+    const oa = houseOdds(pa, margin);
     if (oh < 1.04 || oa < 1.04 || oh > 15 || oa > 15) continue;
     out.push({ key: kh, odds: oh, fair: ph, src: 'model' });
     out.push({ key: ka, odds: oa, fair: pa, src: 'model' });
