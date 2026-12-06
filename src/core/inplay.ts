@@ -19,9 +19,9 @@ export const INPLAY_CLOSE_MINUTE = 85;
 /** Live data older than this suspends the prices. */
 export const LIVE_MAX_AGE_MS = 45_000;
 /** Delay before an in-play prediction is accepted (the live state is read again after it). */
-export const INPLAY_ACCEPT_DELAY_MS = 6_000;
+export const INPLAY_ACCEPT_DELAY_MS = 10_000;
 /** A goal or red card up to this many minutes after the prediction's minute voids it. */
-export const INPLAY_SAFETY_MINUTES = 1;
+export const INPLAY_SAFETY_MINUTES = 2;
 /** Effect of one red card on the team's own goals to come, and on the opponent's. */
 const RED_OWN = 0.7,
   RED_OPP = 1.25;

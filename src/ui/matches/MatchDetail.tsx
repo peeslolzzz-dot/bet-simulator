@@ -67,7 +67,8 @@ function Markets({ fx }: { fx: Fixture }) {
   const label = (s: Selection) => selLabel(t, s.key, fx.home.name, fx.away.name, lang);
 
   const ou = by('OU:');
-  const ouLines = [...new Set(ou.map((s) => parseKey(s.key).line!))].sort((a, b) => a - b);
+  // only lines with both sides priced (a near-certain side, like over 0.5, has no price)
+  const ouLines = [...new Set(ou.map((s) => parseKey(s.key).line!))].filter((l) => get(`OU:${l}:O`) && get(`OU:${l}:U`)).sort((a, b) => a - b);
   const ah = by('AH:H:');
   const builderPrice = item && item.keys.length > 1 ? priceBuilder(item.keys, fx) : null;
   const dis = (k: string) => builderOn && !builderSupports(k);

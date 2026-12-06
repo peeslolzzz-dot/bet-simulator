@@ -132,7 +132,7 @@ export function MatchesView({
         <>
           {liveNow.length > 0 && (
             <section>
-              <h2 className="sticky top-14 z-10 -mx-1 mb-2 flex items-center gap-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-win backdrop-blur lg:top-0">
+              <h2 className="sticky top-14 z-10 -mx-1 mb-2 flex items-center gap-2 bg-bg px-1 py-1.5 text-sm font-semibold text-win lg:top-0">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-win" aria-hidden /> {t('matches.liveNow')}
               </h2>
               <div className="overflow-hidden rounded-2xl border border-win/30 bg-panel">
@@ -144,7 +144,7 @@ export function MatchesView({
           )}
           {groupsLater.map(([k, fxs]) => (
             <section key={k}>
-              <h2 className="sticky top-14 z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-muted backdrop-blur first-letter:uppercase lg:top-0">
+              <h2 className="sticky top-14 z-10 -mx-1 mb-2 bg-bg px-1 py-1.5 text-sm font-semibold text-muted first-letter:uppercase lg:top-0">
                 {k === today ? t('common.today') : k === tomorrow ? t('common.tomorrow') : f.dayLong(fxs[0].kickoff)}
               </h2>
               <div className="overflow-hidden rounded-2xl border border-line bg-panel">

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Fixture, Selection } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { useSlip } from '../../state/slip';
@@ -13,7 +14,8 @@ export function usePick() {
   };
 }
 
-export function OddsButton({
+/** Memoised: a match can show 200+ of these, and a pick should only redraw the ones it changes. */
+export const OddsButton = memo(function OddsButton({
   fx,
   sel,
   label,
@@ -56,4 +58,4 @@ export function OddsButton({
       </span>
     </button>
   );
-}
+});

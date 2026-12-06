@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useSettings, type Lang } from '../state/settings';
 import { en, type TKey } from './en';
 import { no } from './no';
@@ -55,9 +54,17 @@ export function makeFmt(lang: Lang) {
 
 export type Fmt = ReturnType<typeof makeFmt>;
 
+// one set of formatters per language: building Intl formatters is slow, and hundreds of odds
+// buttons each asking for their own made opening a match lag
+const cache = new Map<Lang, { lang: Lang; t: T; f: Fmt }>();
+export function i18nFor(lang: Lang) {
+  let v = cache.get(lang);
+  if (!v) cache.set(lang, (v = { lang, t: makeT(lang), f: makeFmt(lang) }));
+  return v;
+}
+
 export function useI18n() {
-  const lang = useSettings((s) => s.lang);
-  return useMemo(() => ({ lang, t: makeT(lang), f: makeFmt(lang) }), [lang]);
+  return i18nFor(useSettings((s) => s.lang));
 }
 
 /** Human label of one selection, e.g. "Arsenal", "Over 2.5", "Chelsea +0.25", "Haaland to score". */

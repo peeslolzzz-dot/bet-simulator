@@ -115,6 +115,9 @@ describe('in-play settlement', () => {
     expect(resolveLeg(leg(30, 1), done({ home: 2, away: 1 }, [{ m: 12, k: 'g' }, { m: 31, k: 'g' }, { m: 77, k: 'g' }]), later)).toEqual({ result: 'V', factor: 1 });
     expect(resolveLeg(leg(30, 1), done({ home: 2, away: 1 }, [{ m: 12, k: 'g' }, { m: 29, k: 'g' }, { m: 77, k: 'g' }]), later)).toEqual({ result: 'V', factor: 1 });
     expect(resolveLeg(leg(30, 0), done({ home: 1, away: 0 }, [{ m: 30.5, k: 'r' }, { m: 70, k: 'g' }]), later)).toEqual({ result: 'V', factor: 1 });
+    // live scores can trail the TV picture: a goal up to 2 minutes after the pick still voids it
+    expect(resolveLeg(leg(30, 1), done({ home: 2, away: 1 }, [{ m: 12, k: 'g' }, { m: 32, k: 'g' }, { m: 77, k: 'g' }]), later)).toEqual({ result: 'V', factor: 1 });
+    expect(resolveLeg(leg(30, 1), done({ home: 2, away: 1 }, [{ m: 12, k: 'g' }, { m: 33, k: 'g' }, { m: 77, k: 'g' }]), later)).toEqual({ result: 'W', factor: 3 });
   });
 
   it('waits for the goal minutes, settles without them when no goal came after the pick', () => {

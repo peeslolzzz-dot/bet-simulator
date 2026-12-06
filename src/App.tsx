@@ -17,6 +17,7 @@ import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
+import { AdSlot } from './ui/AdSlot';
 
 // Charts are only loaded when the Stats tab is opened.
 const StatsView = lazy(() => import('./ui/stats/StatsView').then((m) => ({ default: m.StatsView })));
@@ -119,7 +120,7 @@ export default function App() {
 
   // ---------- data ----------
   const { list: stored } = useFixtures(now);
-  // live matches: score, minute and in-play prices, read from this browser every 15 seconds
+  // live matches: score, minute and in-play prices, read from this browser every 10 seconds
   const liveMap = useLive((s) => s.map);
   const fixtures = useMemo(
     () =>
@@ -129,7 +130,7 @@ export default function App() {
   );
   const storedRef = useRef(stored);
   storedRef.current = stored;
-  // poll at once when a match kicks off (or the list loads), then every 15 seconds
+  // poll at once when a match kicks off (or the list loads), then every 10 seconds
   const liveKey = profile === 'live' ? liveCandidates(stored, now).map((f) => f.id).join(',') : '';
   useEffect(() => {
     if (profile !== 'live') return;
@@ -227,7 +228,7 @@ export default function App() {
 
       <div className="min-w-0 pb-20 lg:pb-8">
         {/* phone: a compact app bar */}
-        <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 border-b border-line bg-bg lg:hidden">
           <div className="flex h-14 items-center gap-2.5 px-4">
             <a href="#matches" onClick={() => setTab('matches')} className="flex items-center gap-2">
               <Logo size={28} />
@@ -241,7 +242,10 @@ export default function App() {
 
         <div className="mx-auto grid max-w-[1240px] gap-6 px-4 pt-4 sm:px-6 lg:pt-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           <main className="min-w-0">
-            {tab === 'matches' && <MatchesView fixtures={fixtures} now={now} status={statusLine} />}
+            {/* kept mounted: going back to the list is instant and keeps the open match */}
+            <div hidden={tab !== 'matches'}>
+              <MatchesView fixtures={fixtures} now={now} status={statusLine} />
+            </div>
             {tab === 'slip' && (
               <div className="xl:hidden">
                 <h1 className="display mb-4 text-2xl font-semibold">{t('slip.title')}</h1>
@@ -263,18 +267,23 @@ export default function App() {
             {tab === 'settings' && <SettingsView now={now} />}
           </main>
           <aside className="hidden xl:block">
-            <div className="sticky top-6 max-h-[calc(100vh-48px)] overflow-y-auto rounded-2xl border border-line bg-panel p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="display text-lg font-semibold">{t('slip.title')}</h2>
-                {slipItems.length > 0 && <span className="num rounded-full bg-chalk px-2 text-xs font-bold text-chalk-ink">{slipItems.length}</span>}
+            <div className="sticky top-6 flex max-h-[calc(100vh-48px)] flex-col gap-4">
+              <div className="min-h-0 overflow-y-auto rounded-2xl border border-line bg-panel p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="display text-lg font-semibold">{t('slip.title')}</h2>
+                  {slipItems.length > 0 && <span className="num rounded-full bg-chalk px-2 text-xs font-bold text-chalk-ink">{slipItems.length}</span>}
+                </div>
+                {slip}
               </div>
-              {slip}
+              <div className="shrink-0">
+                <AdSlot />
+              </div>
             </div>
           </aside>
         </div>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
         {nav.map((n) => (
           <button key={n.id} onClick={() => setTab(n.id)} aria-current={tab === n.id ? 'page' : undefined} className={cx('relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium', tab === n.id ? 'text-chalk' : 'text-muted')}>
             <n.icon size={20} />

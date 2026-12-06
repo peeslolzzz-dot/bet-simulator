@@ -35,6 +35,17 @@ jobs:
       - run: npm test
         if: github.event_name != 'schedule'
       - run: npm run build
+        env:
+          # Google AdSense (Settings → Secrets and variables → Actions → Variables); empty = no ads
+          VITE_ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
+          VITE_ADSENSE_SLOT: ${{ vars.ADSENSE_SLOT }}
+      - name: Own web address and ads.txt (from the repository's Actions variables, if set)
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+          ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
+        run: |
+          if [ -n "$SITE_DOMAIN" ]; then echo "$SITE_DOMAIN" > dist/CNAME; fi
+          if [ -n "$ADSENSE_CLIENT" ]; then echo "google.com, ${ADSENSE_CLIENT#ca-}, DIRECT, f08c47fec0942fa0" > dist/ads.txt; fi
       - name: Get the previously published data
         run: |
           mkdir -p "$RUNNER_TEMP/prev"

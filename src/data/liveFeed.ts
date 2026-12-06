@@ -1,6 +1,6 @@
 // Live scores for in-play predictions, read by this browser straight from BBC Sport's public
 // scores feed (web pages may read it; no key, no daily limit). While a covered match is on, it is
-// polled every 15 seconds and the in-play prices are worked out here from the pre-match model,
+// polled every 10 seconds and the in-play prices are worked out here from the pre-match model,
 // the score, the minute and red cards (see core/inplay.ts). When the match ends, the final score
 // and the goal / red-card timeline are stored so in-play predictions settle at once.
 import { create } from 'zustand';
@@ -10,7 +10,7 @@ import { bbcDays, bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot
 import { db } from './db';
 
 const MIN = 60_000;
-export const LIVE_POLL_MS = 15_000;
+export const LIVE_POLL_MS = 10_000;
 /** A match is polled from kick-off until this long after it (extra breaks, long stoppages). */
 const LIVE_WINDOW_MS = 150 * MIN;
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
