@@ -6,106 +6,64 @@ A risk-free alternative to sports betting. You predict real football matches wit
 
 ## Features
 
+- **An app on every device:** installable from the browser on computers, Android phones and iPhones (Settings → *Install app*), full screen, and it works offline. Ready to be packaged for Google Play and the App Store (see *App stores* below).
 - **Leagues:** Premier League, Champions League, La Liga, Serie A, Bundesliga and Eliteserien (shown only when in season).
-- **Markets:**
-  - match result (1X2), double chance, total goals (over/under), team goals, Asian handicap (including quarter lines with half-win/half-loss), both teams to score and correct score
-  - **goalscorers:** anytime, first goalscorer, 2+ goals and hat-trick
-  - **player cards:** player to be booked (yellow or red)
-  - **corners:** total corners and most corners
-  - **cards:** total cards (each yellow and red card shown counts 1)
-- **Match analysis:** market probabilities, expected goals, most likely scores, league table with form, and head-to-head.
-- **Prediction slip:**
-  - **Singles.**
-  - **Accumulators:** one pick per match.
-  - **Bet Builder:** several picks from the same match. Its odds come from the joint probability of the final score, so correlated picks (e.g. "Home win + Over 2.5") are priced realistically rather than multiplied. Impossible or redundant combinations are blocked.
-- **House edge:** like a real bookmaker, every price carries a margin: at least 5 % on match markets, 8 % on corners and cards, 12 % on goalscorers and player cards, and 18 % on correct score. If bookmaker prices are thinner, they are shaded down, and odds are always rounded down. Over time you lose money unless you beat the market.
-- **Automatic settlement** on the regular-time result:
-  - Postponed, cancelled or abandoned matches are void.
-  - Goalscorer markets: own goals don't count. Player markets: if the player doesn't take part, the selection is void (a Bet Builder containing it is void too).
-  - Void legs in accumulators count as odds 1.00.
-- **Virtual bankroll:**
-  - You start with 10 000 kr.
-  - **200 kr is credited automatically every day**, including days you don't open the app.
-  - There are no top-ups or claim buttons, and the daily amount never depends on results.
-- **Statistics dashboard:**
-  - net P/L, ROI, win/loss %, average odds and max drawdown
-  - bankroll history
-  - daily, weekly and monthly performance
-  - results by league, prediction type and odds range
-  - hit rate per market
-  - **predicted probability vs. actual outcome** (calibration chart and Brier score, for both the market and your own optional estimates)
-  - expected vs. actual P/L and closing-line value
-  - all filterable by period, league and type
-- **Responsible design:**
-  - No notifications and no casino games.
-  - Optional daily limits (predictions, stake, stake per prediction, minutes). Lowering a limit is instant; raising one takes 24 h.
-  - Starting over in live mode takes 72 h.
-- **English and Norwegian**, switchable in Settings.
-- **Dark, responsive layout:** desktop with the slip in a side column, phone with bottom tabs.
-- **All data stays in your browser** (IndexedDB), with backup export/import.
+- **Every price is made by the app itself.** No bookmaker prices, no API keys, no paid services: odds come from the app's own team ratings (see *How the odds are made*).
+- **Live (in-play) predictions:** while a match is on, the app shows the minute and the score and prices the match live from the score, the time left and red cards. Prices update every 15 seconds.
+- **Markets**, before and during the match:
+  - match result, double chance, draw no bet, total goals, team goals, exact goals, odd/even goals, Asian handicap, winning margin, both teams to score, win to nil, clean sheet, correct score, result & both teams to score, result & total goals
+  - **goalscorers:** anytime, first goalscorer, 2+ goals and hat-trick (before kick-off)
+  - **player cards:** player to be booked (before kick-off)
+  - **corners and cards:** totals and most corners (before kick-off)
+- **Match analysis:** probabilities, expected goals, most likely scores, league table with form, and head-to-head.
+- **Prediction slip:** singles, accumulators (one pick per match) and **Bet Builder** (several picks from the same match, priced from the joint probability of the final score, so correlated picks are not simply multiplied).
+- **House edge:** like a real bookmaker, every price carries a margin: at least 5 % on match markets (7 % in play), more on multi-way markets, 8 % on corners and cards, 12 % on goalscorers and player cards, and 18 % on correct score. Odds are always rounded down.
+- **Settlement in seconds** after the final whistle (see below), on the regular-time result. Postponed, cancelled or abandoned matches are void; a player who doesn't take part makes his selection void; void legs in accumulators count as odds 1.00.
+- **Virtual bankroll in dollars:** you start with $10,000 and get **$200 automatically every day**, including days you don't open the app. No top-ups, purchases or prizes.
+- **Statistics:** net P/L, ROI, hit rates, bankroll history, results by league, type and odds range, calibration (predicted probability vs. outcome, Brier score), expected vs. actual P/L and closing-line value.
+- **Responsible design:** no notifications and no casino games; optional daily limits (lowering is instant, raising takes 24 h); starting over takes 72 h.
+- **English and Norwegian.**
+- **All data stays on the device** (IndexedDB), with backup export/import.
 
-## Demo mode vs live data
+## Real matches and practice mode
 
-Demo mode works immediately with no key. It shows **fictional fixtures** with realistic calendars, odds from a goals model and simulated results. It has its own bankroll, separate from live mode, plus a "skip ahead 1 day" button so you can see predictions settle.
+**Real matches** is the default: real fixtures, live in-play prices and results, with nothing to set up. **Practice** mode (Settings) shows fictional matches with simulated results and its own separate balance, plus a "skip ahead 1 day" button.
 
-For **real matches**, use **Settings → Data source → Live data**. The default provider is **Automatic**.
+### Where the data comes from (all free, no key, no account)
 
-### Automatic: the GitHub data robot (recommended, nothing to set up)
-
-A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file. While matches are on or just over, the hourly run keeps the robot going every few minutes for about 50 minutes and publishes whenever results change.
-
-All sources below are free and need no key or account:
+A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. While matches are on or just over it keeps going every few minutes. The app reads that file, and reads live scores itself.
 
 | Source | What it gives |
 |---|---|
-| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for the recent form of Champions League teams. |
-| [LiveScore](https://www.livescore.com/) (the public data behind its site) | Status and score of every match in all six leagues minutes after the final whistle, every goal and card with the player, line-ups with substitutions, and corners. The robot also keeps 75 days of this as the player history for goalscorer and card prices outside the Premier League. It refuses other web pages, so only the robot reads it. |
-| [BBC Sport](https://www.bbc.com/sport/football/scores-fixtures) scores | Final scores for all six leagues within seconds. Web pages may read it, so **the app itself** asks for the final score of any match you have a prediction on as soon as it should be over. |
-| [Fantasy Premier League](https://fantasy.premierleague.com/) | Every Premier League player with goals, expected goals, minutes and injury news; per match: scorers, cards and who played; all Premier League fixtures and fast results. |
-| ESPN's public match feed | Fixtures, results, goalscorers with goal times, corners, cards and line-ups for all six leagues. It refuses GitHub's servers (HTTP 403), so the app reads it **from your browser** while the site is open, if your browser is allowed to (Settings → *Extra: match feed in this browser*). |
+| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures, and every finished match with goals, expected goals, corners and cards (results only; its bookmaker odds are not used). |
+| [LiveScore](https://www.livescore.com/) (the public data behind its site) | Fixtures of all six leagues (the Champions League included), a year of results from these and other top European leagues and the European cups (for the team ratings), and per match: score minutes after the whistle, every goal and card with the player, line-ups and corners (75 days of player history). Only the robot reads it. |
+| [BBC Sport](https://www.bbc.com/sport/football/scores-fixtures) scores | The live minute, score and red cards for in-play prices, read **by the app itself** every 15 seconds while a match is on, and the final score with the minute of every goal the moment the match ends. |
+| [Fantasy Premier League](https://fantasy.premierleague.com/) | Premier League players with goals, expected goals, minutes and injury news; scorers, cards and who played per match. |
+| ESPN's public match feed | Extra fixtures and match details, read from the browser where it is allowed to. |
 
-What that means for the markets:
+### How the odds are made
 
-- **Match result, total goals, handicap, BTTS:** real bookmaker prices (median across bookmakers, with the house edge added) for this week's matches; later matches are priced from team ratings fitted to recent results and expected goals.
-- **Corners and cards:** calculated from each team's recent averages (football-data.co.uk, or LiveScore's history for the Champions League and Eliteserien).
-- **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals. Premier League: expected goals and goals per 90 minutes, recent minutes and injury news (Fantasy Premier League). Other leagues: goals and appearances in the last 75 days (LiveScore), including *first goalscorer*.
-- **Player cards:** from each player's cards per appearance (Premier League per 90 minutes, with injury news).
-- **Double chance, team goals, correct score:** from the goals model fitted to the bookmaker prices.
-- **League tables, form and head-to-head:** from the same results data.
-- **Settlement right after the match:** match result, goals, handicap, both-teams-to-score and correct-score selections settle as soon as the app sees the final score (BBC Sport, asked by your browser every minute while you wait, also when you come back to the app). Goalscorer, card and corner selections settle when the robot has the match details (LiveScore, usually 5–15 minutes after the whistle). football-data.co.uk and Fantasy Premier League are the backups; goalscorer, corner and card selections wait up to 8 days for their statistics before they are made void.
-- The robot keeps its memory (past results, statistics) in `data/robot-state.json` on the `gh-pages` branch.
-- If a source stops answering, the app keeps the last data and Settings shows the problem. These are public files and pages, not official APIs, so a format change can need a code update.
+- **Match markets** (result, goals, handicap, both teams to score and everything built on the final score): a goals model. Each team gets an attack and a defence rating fitted to its results over the last year (recent matches count more; expected goals are blended in where available) plus home advantage. The European cups link the leagues, so a Champions League match between two countries is priced on one scale. Every market comes from the resulting probability of each final score, with the house margin added.
+- **In play:** the same model for the goals still to come (scaled to the time left and adjusted for red cards), added to the current score. Prices are suspended while a goal is being checked, if the live data is more than 45 seconds old, and from the 85th minute. A prediction is accepted after a 6-second check, and a prediction placed at or just before a goal or red card that the app had not shown yet is void, so a faster TV picture gives no edge.
+- **Corners and cards:** each team's recent averages. **Goalscorers:** each player's share of his team's goals (expected goals, minutes and injury news in the Premier League). **Player cards:** cards per appearance.
 
-#### Optional: Champions League prices and faster results
+### Settlement
 
-A free key from The Odds API adds Champions League fixtures and bookmaker prices, fixtures beyond this week with prices, and faster results outside the Premier League. Leagues that already have free bookmaker prices do not spend credits on prices.
-
-1. Create a free account at <https://the-odds-api.com/#get-access> (the free Starter plan). The key arrives by email.
-2. On GitHub, open this repository → **Settings → Secrets and variables → Actions → New repository secret**.
-3. Name: `ODDS_API_KEY`. Secret: paste the key. Click **Add secret**.
-4. Open the **Actions** tab → **Deploy to GitHub Pages** → **Run workflow**.
-
-The robot spends the free 500 credits per month carefully: 2 credits per league per odds refresh, more often close to kick-off, within an even daily share of what is left this month.
+- Match result, goals, handicap, correct score and the other score markets settle **as soon as the app sees the final score** (BBC Sport, checked by the app itself). In-play predictions also check the goal and red-card minutes.
+- Goalscorer, card and corner selections settle when the robot has the match details (LiveScore, usually 5–15 minutes after the whistle); they wait up to 8 days for their statistics before they are made void.
+- The robot keeps its memory (results, statistics) in `data/robot-state.json` on the `gh-pages` branch. These are public files and pages, not official APIs, so a format change can need a code update.
 
 > GitHub pauses scheduled workflows in repositories with no activity for 60 days. If that happens, GitHub emails you; open the Actions tab and re-enable the workflow.
 
-### Advanced: fetch directly from the browser
+## App stores
 
-You can instead choose **API-Football** or **The Odds API** as the provider and paste a key into Settings. The app then calls the provider directly from your browser.
+The app is a complete installable web app (manifest, icons, offline service worker), which is what the store packaging tools need:
 
-**API-Football** provides fixtures, odds for every market (including BTTS and Asian handicap), results, league tables and head-to-head.
+- **Google Play:** [PWABuilder](https://www.pwabuilder.com/) packages the site as an Android app (a Trusted Web Activity). Paste the site address, choose *Package for stores → Android*, then upload the result in the [Google Play Console](https://play.google.com/console/) (one-time $25 developer fee). Put the `assetlinks.json` file PWABuilder gives you in `public/.well-known/` so the app opens without a browser bar.
+- **App Store:** PWABuilder's *iOS* package builds an Xcode project; it needs a Mac with Xcode and an [Apple Developer Program](https://developer.apple.com/programs/) membership ($99/year).
+- **Microsoft Store:** PWABuilder's *Windows* package, uploaded in [Partner Center](https://partner.microsoft.com/dashboard).
 
-- The free plan allows 100 requests per day. One refresh of all six leagues uses roughly 20–35 requests.
-- It may only cover past seasons ("Free plans do not have access to this season").
-- If the browser can't reach it (a network/CORS error), deploy `proxy/worker.js` as a free Cloudflare Worker. Then enter its URL under **Settings → Data source → Advanced → API base URL**.
-
-**The Odds API** in the browser gives match result and totals only (no goalscorers, corners or cards), and each browser spends its own credits. Its results are only available for 3 days. Predictions without a result after 4 days are made void and the stake is returned.
-
-A key you paste is stored only in your browser and only sent to the provider you chose.
-
-### How odds are shown
-
-Live odds are the **median across many bookmakers**, so they are realistic. No bookmaker names or links are ever shown.
+Store rules for simulated gambling: it must be clear that no real money is involved (it is), and both stores require a mature age rating for simulated gambling (answer the content-rating questionnaire accordingly, typically 17+/18+). If you add ads, block gambling and betting ad categories in the ad network.
 
 ## Run locally
 
@@ -131,8 +89,8 @@ If the site does not appear, check **Settings → Pages**: the source should be 
 
 ```
 src/core/      odds model (Dixon–Coles), markets, Bet Builder pricing, settlement, bankroll, stats (unit-tested)
-src/data/      demo generator, robot feed, API-Football and The Odds API clients, storage, background services
-src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, LiveScore, BBC Sport scores, ESPN), team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
+src/data/      practice-mode generator, robot feed, live scores (BBC), storage, background services
+src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, LiveScore, BBC Sport scores, ESPN), team ratings, player and corner/card stats (unit-tested)
 src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
 src/state/     settings and slip stores

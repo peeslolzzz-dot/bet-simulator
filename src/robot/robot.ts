@@ -637,9 +637,9 @@ export async function runRobot(opts: {
     const today = Date.parse(new Date(now).toISOString().slice(0, 10));
     if (now - (ls.days[lsDay(today - D)] ?? 0) > 3 * H) days.add(today - D); // late results of yesterday
     let back = ls.back ?? today - D;
-    for (let i = 0; i < 10 && back > today - RATING_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
+    for (let i = 0; i < 20 && back > today - RATING_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
     ls.back = back;
-    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 22)) {
+    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 32)) {
       const j = await json(lsDayUrl(d0));
       const events = parseLsDay(j);
       Object.assign(res, parseLsResults(j));
