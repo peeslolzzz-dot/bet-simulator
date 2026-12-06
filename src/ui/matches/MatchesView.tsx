@@ -39,6 +39,8 @@ export function MatchesView({
     const qq = q.trim().toLowerCase();
     return fixtures.filter((fx) => {
       if (fx.status !== 'scheduled' && fx.status !== 'live') return false;
+      // nothing to predict on: an upcoming match without prices is left out
+      if (!fx.live && fx.kickoff > now && !fx.selections.length) return false;
       if (fx.kickoff < now - 3 * 3600_000) return false;
       if (league !== 'all' && fx.league !== league) return false;
       const dk = dayKey(fx.kickoff);

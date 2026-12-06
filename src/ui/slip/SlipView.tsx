@@ -30,7 +30,8 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
   const calcs = useMemo(() => slip.items.map((it) => ({ item: it, c: buildLeg(it, lookup.get(it.fixtureId), now) })), [slip.items, lookup, now]);
   const legs = calcs.map((x) => x.c.leg).filter((l): l is NonNullable<typeof l> => !!l);
   const anyError = calcs.some((x) => x.c.error);
-  const anyChanged = calcs.some((x) => x.c.changed);
+  // live prices move all the time: the slip shows the move and places at the current price
+  const anyChanged = calcs.some((x) => x.c.changed && !x.c.leg?.inplay);
   const isAcca = slip.mode === 'acca' && slip.items.length > 1;
 
   // Build the predictions that would be placed
