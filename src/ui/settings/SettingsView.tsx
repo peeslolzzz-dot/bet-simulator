@@ -3,62 +3,39 @@ import { Download, ExternalLink, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LEAGUES } from '../../core/leagues';
 import type { LeagueCode } from '../../core/types';
-import { afTestConnection, AF_DEFAULT_BASE } from '../../data/apiFootball';
-import { db, kvGet } from '../../data/db';
-import { getUsage, type Usage } from '../../data/http';
-import type { FeedInfo } from '../../data/robotFeed';
-import { browserRobotRunning, getFeedStatus, maybeRunBrowserRobot, testBrowserFeed } from '../../data/browserFeed';
+import { db } from '../../data/db';
 import { exportData, importData, resetProfile, todayUsage, type DayUsage } from '../../data/sync';
 import { useI18n } from '../../i18n';
+import { install, isIos, useInstall } from '../install';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
 import { useSlip } from '../../state/slip';
-import { Badge, Button, Card, Chip, Dialog, Field, Input, Segmented, Toggle, cx, useToasts } from '../kit';
+import { Badge, Button, Card, Chip, Dialog, Field, Input, Segmented, cx, useToasts } from '../kit';
 
-export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () => Promise<void> }) {
+export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<void> }) {
   const { t, f, lang } = useI18n();
   const s = useSettings();
   const push = useToasts((x) => x.push);
   const clearSlip = useSlip((x) => x.clear);
-  const [usage, setUsage] = useState<Usage | null>(null);
   const [day, setDay] = useState<DayUsage | null>(null);
-  const [testing, setTesting] = useState(false);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<null | { text: string; run: () => void }>(null);
   const file = useRef<HTMLInputElement>(null);
-  const lastErr = useLiveQuery(() => kvGet<{ at: number; message: string } | null>(`refresh:error:${s.provider}`), [s.provider, now]);
-  const lastRefresh = useLiveQuery(() => kvGet<number>(`refresh:last:${s.provider}`), [s.provider, now]);
   const betCount = useLiveQuery(() => db.bets.count(), []) ?? 0;
+  const canInstall = useInstall((x) => !!x.prompt);
+  const installed = useInstall((x) => x.installed);
 
   useEffect(() => {
-    getUsage(s.provider === 'apifootball' ? 'af' : 'oa').then(setUsage);
     todayUsage(s.mode, now).then(setDay);
     navigator.storage
       ?.persisted?.()
       .then(setPersisted)
       .catch(() => setPersisted(null));
-  }, [s.provider, s.mode, now, lastRefresh]);
+  }, [s.mode, now]);
 
   const switchMode = (mode: 'demo' | 'live') => {
     if (mode === s.mode) return;
     clearSlip();
     s.set({ mode });
-  };
-
-  const test = async () => {
-    setTesting(true);
-    try {
-      if (s.provider === 'apifootball') {
-        const info = await afTestConnection({ key: s.afKey, base: s.afBase });
-        push(t('settings.testOk', { info }));
-      } else {
-        await onRefresh();
-      }
-    } catch (e: any) {
-      push(e?.message ?? String(e), 'err');
-    } finally {
-      setTesting(false);
-      getUsage(s.provider === 'apifootball' ? 'af' : 'oa').then(setUsage);
-    }
   };
 
   const doExport = async () => {
@@ -105,6 +82,23 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
       <h1 className="display text-[28px] leading-tight font-semibold sm:text-[32px]">{t('settings.title')}</h1>
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="space-y-4">
+          <Card title={t('app.install')}>
+            {installed ? (
+              <p className="text-sm text-muted">{t('app.installed')}</p>
+            ) : (
+              <>
+                <p className="text-sm text-muted">{t('app.installText')}</p>
+                {canInstall ? (
+                  <Button variant="primary" size="sm" className="mt-3" onClick={() => void install()}>
+                    <Download size={15} /> {t('app.install')}
+                  </Button>
+                ) : (
+                  <p className="mt-2 text-sm text-ink">{isIos() ? t('app.installIos') : t('app.installOther')}</p>
+                )}
+              </>
+            )}
+          </Card>
+
           <Card title={t('settings.language')}>
             <Segmented
               value={lang}
@@ -135,82 +129,6 @@ export function SettingsView({ now, onRefresh }: { now: number; onRefresh: () =>
                 </button>
               ))}
             </div>
-
-            {s.mode === 'live' && (
-              <div className="mt-5 space-y-4">
-                <Field label={t('settings.provider')}>
-                  <Segmented
-                    value={s.provider}
-                    onChange={(v) => s.set({ provider: v })}
-                    options={[
-                      { value: 'robot', label: t('settings.robot') },
-                      { value: 'apifootball', label: 'API-Football' },
-                      { value: 'oddsapi', label: 'The Odds API' },
-                    ]}
-                  />
-                  <p className="mt-1.5 text-xs text-muted">
-                    {s.provider === 'robot' ? t('settings.robotDesc') : s.provider === 'apifootball' ? t('settings.afDesc') : t('settings.oaDesc')}
-                  </p>
-                </Field>
-                {s.provider === 'robot' ? (
-                  <RobotPanel now={now} onRefresh={onRefresh} lastErr={lastErr} />
-                ) : (
-                  <>
-                    <Field label={t('settings.apiKey')} hint={t('settings.keyStored')}>
-                      <Input
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={s.provider === 'apifootball' ? s.afKey : s.oaKey}
-                        onChange={(e) => s.set(s.provider === 'apifootball' ? { afKey: e.target.value.trim() } : { oaKey: e.target.value.trim() })}
-                        placeholder={s.provider === 'apifootball' ? 'dashboard.api-football.com' : 'the-odds-api.com'}
-                      />
-                    </Field>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" size="sm" onClick={test} disabled={testing}>
-                        {t('settings.test')}
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => onRefresh()}>
-                        {t('settings.refreshNow')}
-                      </Button>
-                    </div>
-                    <div className="space-y-1 text-xs text-muted">
-                      {usage && (
-                        <p className="num">
-                          {s.provider === 'apifootball' ? t('settings.usageAf', { n: usage.count }) : t('settings.usageOa', { n: usage.count })}
-                          {usage.remaining !== undefined && ` · ${t('settings.usageRemaining', { n: usage.remaining })}`}
-                        </p>
-                      )}
-                      {lastRefresh ? <p className="num">{t('settings.lastRefresh', { time: f.dateTime(lastRefresh) })}</p> : null}
-                      {lastErr && (
-                        <p className="text-loss">
-                          {t('settings.lastError')}: {lastErr.message}
-                        </p>
-                      )}
-                    </div>
-                    <Field label={t('settings.refreshEvery')}>
-                      <Segmented
-                        value={String(s.refreshHours)}
-                        onChange={(v) => s.set({ refreshHours: Number(v) })}
-                        options={[3, 6, 12, 24].map((h) => ({ value: String(h), label: t('settings.hours', { n: h }) }))}
-                      />
-                    </Field>
-                    <details>
-                      <summary className="cursor-pointer text-sm text-muted hover:text-ink">{t('settings.advanced')}</summary>
-                      <div className="mt-3 space-y-3">
-                        {s.provider === 'apifootball' ? (
-                          <Field label={t('settings.proxy')}>
-                            <Input value={s.afBase} onChange={(e) => s.set({ afBase: e.target.value.trim() || AF_DEFAULT_BASE })} spellCheck={false} />
-                          </Field>
-                        ) : (
-                          <Toggle checked={s.oaSpreads} onChange={(v) => s.set({ oaSpreads: v })} label={t('settings.spreads')} />
-                        )}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </div>
-            )}
 
             <div className="mt-5">
               <div className="mb-2 text-sm font-medium">{t('settings.leagues')}</div>
@@ -379,115 +297,5 @@ function LimitInput({ label, value, onSave, pending }: { label: string; value: n
         )}
       </div>
     </Field>
-  );
-}
-
-function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () => Promise<void>; lastErr?: { at: number; message: string } | null }) {
-  const { t, f } = useI18n();
-  const info = useLiveQuery(() => kvGet<FeedInfo>('robot:info'), [now]);
-  const st = info?.status;
-  const stale = info && now - info.generatedAt > 12 * 3600_000;
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1 text-xs text-muted">
-        {info ? (
-          <>
-            <p className="num">{t('settings.robotPublished', { time: f.dateTime(info.generatedAt) })}</p>
-            <p className="num">{t('settings.robotChecked', { time: f.dateTime(info.checkedAt) })}</p>
-            {!!st?.sources?.length && <p>{t('settings.robotSources', { list: st.sources.join(', ') })}</p>}
-            <p>{st?.hasOddsKey || st?.sources?.includes('football-data.co.uk') ? t('settings.robotOddsMarket') : t('settings.robotOddsModel')}</p>
-            {st?.remaining !== undefined && <p className="num">{t('settings.robotCredits', { n: st.remaining })}</p>}
-            {!!st?.activeLeagues?.length && (
-              <p>{t('settings.robotInSeason', { list: st.activeLeagues.map((c) => LEAGUES.find((l) => l.code === c)?.name ?? c).join(', ') })}</p>
-            )}
-          </>
-        ) : (
-          <p>{t('settings.robotNoData')}</p>
-        )}
-        {st?.error && (
-          <p className="text-loss">
-            {t('settings.robotProblem')}: {st.error}
-          </p>
-        )}
-        {st?.oddsError && (
-          <p className="text-warn">
-            {t('settings.robotOddsProblem')}: {st.oddsError}
-          </p>
-        )}
-        {stale && <p className="text-warn">{t('settings.robotStale')}</p>}
-        {lastErr && (
-          <p className="text-loss">
-            {t('settings.lastError')}: {lastErr.message}
-          </p>
-        )}
-      </div>
-      <Button variant="outline" size="sm" onClick={() => onRefresh()}>
-        {t('settings.refreshNow')}
-      </Button>
-      <BrowserFeedPanel now={now} />
-      <details className="rounded-xl border border-line p-3">
-        <summary className="cursor-pointer text-sm font-medium">{t('settings.robotSetup')}</summary>
-        <p className="mt-2 text-sm text-muted">{t('settings.robotSetupIntro')}</p>
-        <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted">
-          <li>{t('settings.robotStep1')}</li>
-          <li>{t('settings.robotStep2')}</li>
-          <li>{t('settings.robotStep3')}</li>
-          <li>{t('settings.robotStep4')}</li>
-        </ol>
-      </details>
-    </div>
-  );
-}
-
-function BrowserFeedPanel({ now }: { now: number }) {
-  const { t, f } = useI18n();
-  const push = useToasts((x) => x.push);
-  const [busy, setBusy] = useState(false);
-  const st = useLiveQuery(() => getFeedStatus(), [now, busy]);
-  const running = !!st?.running && browserRobotRunning();
-  const test = async () => {
-    setBusy(true);
-    try {
-      const r = await testBrowserFeed(Date.now());
-      if (r.state === 'ok') {
-        push(t('settings.feedTestOk'), 'info');
-        await maybeRunBrowserRobot(Date.now(), true);
-      } else push(t('settings.feedTestBlocked', { message: r.message ?? '' }), 'err');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="rounded-xl border border-line p-3">
-      <div className="text-sm font-medium">{t('settings.feedTitle')}</div>
-      <div className="mt-1 space-y-1 text-xs text-muted">
-        {!st && <p>{t('settings.feedUnknown')}</p>}
-        {st?.state === 'ok' && (
-          <>
-            <p className="text-win">{t('settings.feedOk')}</p>
-            {running && <p className="text-ink">{t('settings.feedRunning', { step: st.running!.step })}</p>}
-            {st.ranAt && <p className="num">{t('settings.feedRan', { time: f.dateTime(st.ranAt), matches: st.matches ?? 0, players: st.players ?? 0 })}</p>}
-            {st.ranAt && <p className="num">{t('settings.feedMarkets', { scorers: st.scorerMatches ?? 0, props: st.propMatches ?? 0 })}</p>}
-            {st.catchingUp && <p>{t('settings.feedCatchingUp')}</p>}
-            {!running && !st.ranAt && !st.lastError && <p>{t('settings.feedNotRun')}</p>}
-            {st.lastError && !running && <p className="text-loss">{t('settings.feedError', { message: st.lastError })}</p>}
-          </>
-        )}
-        {st?.state === 'blocked' && (
-          <p className="text-warn">
-            {t('settings.feedBlocked')} ({st.message})
-          </p>
-        )}
-        {!!st?.log?.length && (
-          <details>
-            <summary className="cursor-pointer select-none">{t('settings.feedLog')}</summary>
-            <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-black/20 p-2 text-[11px] leading-snug">{st.log.join('\n')}</pre>
-          </details>
-        )}
-      </div>
-      <Button variant="outline" size="sm" className="mt-2" onClick={test} disabled={busy || running}>
-        {running ? t('settings.feedCollecting') : busy ? t('settings.feedTesting') : t('settings.feedTest')}
-      </Button>
-    </div>
   );
 }

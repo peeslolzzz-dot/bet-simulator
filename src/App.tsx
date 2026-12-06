@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, History, Layers, Settings as Cog, Timer } from 'lucide-react';
+import { BarChart3, CalendarDays, Download, History, Layers, Settings as Cog, Timer } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEAGUE } from './core/leagues';
 import { requestPersistence } from './data/db';
@@ -16,6 +16,7 @@ import { Badge, Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
 import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { SlipView } from './ui/slip/SlipView';
+import { install, useInstall } from './ui/install';
 
 // Charts are only loaded when the Stats tab is opened.
 const StatsView = lazy(() => import('./ui/stats/StatsView').then((m) => ({ default: m.StatsView })));
@@ -35,7 +36,7 @@ export default function App() {
   const now = useNow();
   const [tab, setTabState] = useState<Tab>(readHash);
   const [ready, setReady] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [, setRefreshing] = useState(false);
   const [status, setStatus] = useState<string>('');
   const push = useToasts((s) => s.push);
 
@@ -158,8 +159,8 @@ export default function App() {
   const lookup = useFixtureLookup(ids, fixtures, now);
   const openCount = bets.filter((b) => b.status === 'open').length;
 
-  const lastOdds = useMemo(() => Math.max(0, ...fixtures.map((x) => x.oddsUpdatedAt ?? 0)), [fixtures]);
-  const statusLine = profile === 'live' ? status || (lastOdds ? t('matches.updated', { time: f.dateTime(lastOdds) }) : '') : '';
+  // only problems are shown; the data updates on its own
+  const statusLine = profile === 'live' ? status : '';
 
   const conflictFx = conflict ? lookup.get(conflict.fixtureId) : undefined;
   const onConflict = (choice: 'replace' | 'builder' | 'cancel') => {
@@ -178,89 +179,106 @@ export default function App() {
 
   const slip = <SlipView lookup={lookup} now={now} balance={balance} onPlaced={() => tab === 'slip' && setTab('active')} />;
 
-  return (
-    <div className="min-h-screen pb-20 lg:pb-8">
-      <header className="turf sticky top-0 z-30 border-b border-line backdrop-blur">
-        <div className="mx-auto flex max-w-[1320px] items-center gap-3 px-4 py-3 sm:px-6">
-          <a href="#matches" onClick={() => setTab('matches')} className="flex items-center gap-2.5">
-            <Logo />
-            <div className="leading-tight">
-              <div className="display text-lg font-semibold">Pitchwise</div>
-              <div className="hidden text-[11px] text-muted sm:block">{t('app.tagline')}</div>
-            </div>
-          </a>
-          <Badge tone={profile === 'demo' ? 'warn' : 'win'} className="ml-1">
-            {profile === 'demo' ? t('mode.demo') : t('mode.live')}
-          </Badge>
-          <nav className="ml-6 hidden items-center gap-1 lg:flex" aria-label="Main">
-            {nav
-              .filter((n) => !n.mobileOnly)
-              .map((n) => (
-                <a
-                  key={n.id}
-                  href={`#${n.id}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setTab(n.id);
-                  }}
-                  aria-current={tab === n.id ? 'page' : undefined}
-                  className={cx('flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium', tab === n.id ? 'bg-raise text-ink' : 'text-muted hover:text-ink')}
-                >
-                  {n.label}
-                  {!!n.count && <span className="num rounded-full bg-chalk px-1.5 text-[11px] font-bold text-chalk-ink">{n.count}</span>}
-                </a>
-              ))}
-          </nav>
-          <div className="ml-auto text-right">
-            <div className="text-[11px] text-muted">
-              {t('balance')} · {t('app.virtual').toLowerCase()}
-            </div>
-            <div className="display num text-lg leading-tight font-semibold">{ready ? f.kr(balance) : '…'}</div>
-          </div>
-        </div>
-      </header>
-
-      {profile === 'demo' && (
-        <div className="border-b border-warn/25 bg-warn/8 px-4 py-2 text-center text-xs text-warn sm:text-sm">
-          {t('mode.demoBanner')}{' '}
-          <button className="underline underline-offset-2" onClick={() => setTab('settings')}>
-            {t('nav.settings')}
-          </button>
-        </div>
+  const canInstall = useInstall((x) => !!x.prompt);
+  const navItem = (n: (typeof nav)[number]) => (
+    <a
+      key={n.id}
+      href={`#${n.id}`}
+      onClick={(e) => {
+        e.preventDefault();
+        setTab(n.id);
+      }}
+      aria-current={tab === n.id ? 'page' : undefined}
+      className={cx(
+        'flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-medium transition-colors',
+        n.mobileOnly && 'xl:hidden',
+        tab === n.id ? 'bg-raise text-ink' : 'text-muted hover:bg-raise/50 hover:text-ink',
       )}
+    >
+      <n.icon size={18} className={tab === n.id ? 'text-chalk' : ''} />
+      {n.label}
+      {!!n.count && <span className="num ml-auto rounded-full bg-chalk px-1.5 text-[11px] font-bold text-chalk-ink">{n.count}</span>}
+    </a>
+  );
 
-      <div className="mx-auto grid max-w-[1320px] gap-6 px-4 pt-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <main className="min-w-0">
-          {tab === 'matches' && <MatchesView fixtures={fixtures} now={now} onRefresh={profile === 'live' ? () => upkeep({ force: true }) : undefined} refreshing={refreshing} status={statusLine} />}
-          {tab === 'slip' && (
-            <div className="lg:hidden">
-              <h1 className="display mb-4 text-[28px] font-semibold">{t('slip.title')}</h1>
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+      {/* computer: a side bar like a desktop app */}
+      <aside className="sticky top-0 hidden h-screen flex-col gap-5 border-r border-line bg-panel/50 px-3 py-5 lg:flex">
+        <a href="#matches" onClick={() => setTab('matches')} className="flex items-center gap-2.5 px-2">
+          <Logo />
+          <span className="display text-lg font-semibold">Pitchwise</span>
+          {profile === 'demo' && <Badge tone="warn">{t('mode.demo')}</Badge>}
+        </a>
+        <div className="rounded-2xl border border-line bg-bg/60 px-4 py-3">
+          <div className="text-[11px] text-muted">{t('balance')}</div>
+          <div className="display num text-2xl leading-tight font-semibold">{ready ? f.kr(balance) : '…'}</div>
+          <div className="text-[11px] text-faint">{t('app.virtual')}</div>
+        </div>
+        <nav className="flex flex-col gap-1" aria-label="Main">
+          {nav.map(navItem)}
+        </nav>
+        {canInstall && (
+          <button onClick={() => void install()} className="mt-auto flex h-10 items-center gap-3 rounded-xl border border-line px-3 text-[14px] font-medium text-muted hover:text-ink">
+            <Download size={18} /> {t('app.install')}
+          </button>
+        )}
+      </aside>
+
+      <div className="min-w-0 pb-20 lg:pb-8">
+        {/* phone: a compact app bar */}
+        <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur lg:hidden">
+          <div className="flex h-14 items-center gap-2.5 px-4">
+            <a href="#matches" onClick={() => setTab('matches')} className="flex items-center gap-2">
+              <Logo size={28} />
+              <span className="display text-base font-semibold">Pitchwise</span>
+            </a>
+            {profile === 'demo' && <Badge tone="warn">{t('mode.demo')}</Badge>}
+            <div className="ml-auto rounded-full border border-line bg-panel px-3 py-1">
+              <span className="display num text-[15px] font-semibold">{ready ? f.kr(balance) : '…'}</span>
+            </div>
+          </div>
+        </header>
+
+        {profile === 'demo' && (
+          <button onClick={() => setTab('settings')} className="block w-full border-b border-warn/25 bg-warn/8 px-4 py-1.5 text-center text-xs text-warn">
+            {t('mode.demoBanner')}
+          </button>
+        )}
+
+        <div className="mx-auto grid max-w-[1240px] gap-6 px-4 pt-4 sm:px-6 lg:pt-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <main className="min-w-0">
+            {tab === 'matches' && <MatchesView fixtures={fixtures} now={now} status={statusLine} />}
+            {tab === 'slip' && (
+              <div className="xl:hidden">
+                <h1 className="display mb-4 text-2xl font-semibold">{t('slip.title')}</h1>
+                {slip}
+              </div>
+            )}
+            {tab === 'slip' && (
+              <div className="hidden xl:block">
+                <MatchesView fixtures={fixtures} now={now} />
+              </div>
+            )}
+            {tab === 'active' && <ActiveView bets={bets} lookup={lookup} now={now} />}
+            {tab === 'history' && <HistoryView bets={bets} now={now} />}
+            {tab === 'stats' && (
+              <Suspense fallback={<div className="py-20 text-center text-muted">…</div>}>
+                <StatsView bets={bets} ledger={ledger} now={now} />
+              </Suspense>
+            )}
+            {tab === 'settings' && <SettingsView now={now} />}
+          </main>
+          <aside className="hidden xl:block">
+            <div className="sticky top-6 max-h-[calc(100vh-48px)] overflow-y-auto rounded-2xl border border-line bg-panel p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="display text-lg font-semibold">{t('slip.title')}</h2>
+                {slipItems.length > 0 && <span className="num rounded-full bg-chalk px-2 text-xs font-bold text-chalk-ink">{slipItems.length}</span>}
+              </div>
               {slip}
             </div>
-          )}
-          {tab === 'slip' && (
-            <div className="hidden lg:block">
-              <MatchesView fixtures={fixtures} now={now} />
-            </div>
-          )}
-          {tab === 'active' && <ActiveView bets={bets} lookup={lookup} now={now} />}
-          {tab === 'history' && <HistoryView bets={bets} now={now} />}
-          {tab === 'stats' && (
-            <Suspense fallback={<div className="py-20 text-center text-muted">…</div>}>
-              <StatsView bets={bets} ledger={ledger} now={now} />
-            </Suspense>
-          )}
-          {tab === 'settings' && <SettingsView now={now} onRefresh={() => upkeep({ force: true })} />}
-        </main>
-        <aside className="hidden lg:block">
-          <div className="sticky top-[84px] max-h-[calc(100vh-100px)] overflow-y-auto rounded-2xl border border-line bg-panel p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="display text-lg font-semibold">{t('slip.title')}</h2>
-              {slipItems.length > 0 && <span className="num rounded-full bg-chalk px-2 text-xs font-bold text-chalk-ink">{slipItems.length}</span>}
-            </div>
-            {slip}
-          </div>
-        </aside>
+          </aside>
+        </div>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">
@@ -298,9 +316,9 @@ export default function App() {
   );
 }
 
-function Logo() {
+function Logo({ size = 32 }: { size?: number }) {
   return (
-    <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
       <rect width="64" height="64" rx="14" fill="#16211a" />
       <rect x="10" y="14" width="44" height="36" rx="3" fill="none" stroke="#c6f45a" strokeWidth="3" />
       <line x1="32" y1="14" x2="32" y2="50" stroke="#c6f45a" strokeWidth="3" />

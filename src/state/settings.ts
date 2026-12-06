@@ -46,7 +46,7 @@ export const useSettings = create<Settings>()(
   persist(
     (set, get) => ({
       lang: navigator.language?.toLowerCase().startsWith('n') ? 'no' : 'en',
-      mode: 'demo',
+      mode: 'live',
       provider: 'robot',
       afKey: '',
       afBase: AF_DEFAULT_BASE,
@@ -87,10 +87,10 @@ export const useSettings = create<Settings>()(
     }),
     {
       name: 'pitchwise-settings',
-      version: 2,
-      // v2: the GitHub data robot became the default live source (unless a key was already set up)
-      migrate: (old: any, version) => {
-        if (version < 2 && old && !(old.provider === 'apifootball' && old.afKey) && !(old.provider === 'oddsapi' && old.oaKey)) old.provider = 'robot';
+      version: 3,
+      // v3: the app makes every price itself; the key-based sources are gone
+      migrate: (old: any) => {
+        if (old) old.provider = 'robot';
         return old;
       },
     },

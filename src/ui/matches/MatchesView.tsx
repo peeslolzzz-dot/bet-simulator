@@ -61,23 +61,21 @@ export function MatchesView({
 
   const eliteOff = enabled.includes('ELITE') && !fixtures.some((x) => x.league === 'ELITE');
 
+  const liveNow = list.filter((fx) => fx.live);
+  const later = list.filter((fx) => !fx.live);
+  const groupsLater = groups.map(([k, fxs]) => [k, fxs.filter((fx) => !fx.live)] as const).filter(([, fxs]) => fxs.length);
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="display text-[28px] leading-tight font-semibold sm:text-[32px]">{t('matches.title')}</h1>
-          {status && <p className="mt-0.5 text-sm text-muted">{status}</p>}
-        </div>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="display text-2xl leading-tight font-semibold sm:text-[28px]">{t('matches.title')}</h1>
         {onRefresh && (
-          <button
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-sm text-muted hover:text-ink disabled:opacity-50"
-          >
-            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> {refreshing ? t('matches.refreshing') : t('matches.refresh')}
+          <button onClick={onRefresh} disabled={refreshing} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:text-ink disabled:opacity-50" aria-label={t('matches.refresh')}>
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           </button>
         )}
       </div>
+      {status && <p className="text-sm text-warn">{status}</p>}
 
       <div className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:flex-wrap sm:px-0">
         <Chip active={league === 'all'} onClick={() => setLeague('all')}>
@@ -90,7 +88,7 @@ export function MatchesView({
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-2">
         <Segmented
           value={day}
           onChange={setDay}
@@ -100,7 +98,7 @@ export function MatchesView({
             { value: 'tomorrow', label: t('common.tomorrow') },
           ]}
         />
-        <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-1 sm:max-w-xs">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
           <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
           <input
             value={q}
@@ -117,18 +115,33 @@ export function MatchesView({
       {!groups.length ? (
         <Empty>{mode === 'live' && !fixtures.length ? t('matches.emptyLive') : t('matches.empty')}</Empty>
       ) : (
-        groups.map(([k, fxs]) => (
-          <section key={k}>
-            <h2 className="sticky top-[64px] z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-muted backdrop-blur first-letter:uppercase">
-              {k === today ? t('common.today') : k === tomorrow ? t('common.tomorrow') : f.dayLong(fxs[0].kickoff)}
-            </h2>
-            <div className="overflow-hidden rounded-2xl border border-line bg-panel">
-              {fxs.map((fx, i) => (
-                <FixtureRow key={fx.id} fx={fx} now={now} first={i === 0} open={open === fx.id} onToggle={() => setOpen(open === fx.id ? null : fx.id)} />
-              ))}
-            </div>
-          </section>
-        ))
+        <>
+          {liveNow.length > 0 && (
+            <section>
+              <h2 className="sticky top-14 z-10 -mx-1 mb-2 flex items-center gap-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-win backdrop-blur lg:top-0">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-win" aria-hidden /> {t('matches.liveNow')}
+              </h2>
+              <div className="overflow-hidden rounded-2xl border border-win/30 bg-panel">
+                {liveNow.map((fx, i) => (
+                  <FixtureRow key={fx.id} fx={fx} now={now} first={i === 0} open={open === fx.id} onToggle={() => setOpen(open === fx.id ? null : fx.id)} />
+                ))}
+              </div>
+            </section>
+          )}
+          {groupsLater.map(([k, fxs]) => (
+            <section key={k}>
+              <h2 className="sticky top-14 z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-muted backdrop-blur first-letter:uppercase lg:top-0">
+                {k === today ? t('common.today') : k === tomorrow ? t('common.tomorrow') : f.dayLong(fxs[0].kickoff)}
+              </h2>
+              <div className="overflow-hidden rounded-2xl border border-line bg-panel">
+                {fxs.map((fx, i) => (
+                  <FixtureRow key={fx.id} fx={fx} now={now} first={i === 0} open={open === fx.id} onToggle={() => setOpen(open === fx.id ? null : fx.id)} />
+                ))}
+              </div>
+            </section>
+          ))}
+          {!later.length && !liveNow.length && <Empty>{t('matches.empty')}</Empty>}
+        </>
       )}
     </div>
   );
