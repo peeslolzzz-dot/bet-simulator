@@ -1,0 +1,75 @@
+import { useMemo } from 'react';
+import { useSettings, type Lang } from '../state/settings';
+import { en, type TKey } from './en';
+import { no } from './no';
+import { fmtLine, parseKey } from '../core/markets';
+import type { BetLeg } from '../core/types';
+
+const DICTS = { en, no } as const;
+
+export type T = (k: TKey, vars?: Record<string, string | number>) => string;
+
+export function makeT(lang: Lang): T {
+  const d = DICTS[lang] as Record<string, string>;
+  return (k, vars) => {
+    let s = d[k] ?? (en as Record<string, string>)[k] ?? k;
+    if (vars) for (const [name, v] of Object.entries(vars)) s = s.split(`{${name}}`).join(String(v));
+    return s;
+  };
+}
+
+export function makeFmt(lang: Lang) {
+  const locale = lang === 'no' ? 'nb-NO' : 'en-GB';
+  const n0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const n2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const p1 = new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const p0 = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
+  const dayLong = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+  const dayShort = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+  const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  const dateTime = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return {
+    locale,
+    /** Money in virtual kroner: "10 000 kr" (decimals only when needed). */
+    kr: (x: number) => (Number.isInteger(Math.round(x * 100) / 100) ? n0.format(x) : n2.format(x)) + ' kr',
+    krSigned: (x: number) => (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + (Number.isInteger(Math.round(Math.abs(x) * 100) / 100) ? n0.format(Math.abs(x)) : n2.format(Math.abs(x))) + ' kr',
+    odds: (x: number) => n2.format(x),
+    pct: (x: number) => p1.format(x),
+    pct0: (x: number) => p0.format(x),
+    pctSigned: (x: number) => (x > 0.0005 ? '+' : '') + p1.format(x),
+    num: (x: number) => n0.format(x),
+    time: (t: number) => time.format(t),
+    dayLong: (t: number) => dayLong.format(t),
+    dayShort: (t: number) => dayShort.format(t),
+    date: (t: number) => date.format(t),
+    dateTime: (t: number) => dateTime.format(t),
+  };
+}
+
+export type Fmt = ReturnType<typeof makeFmt>;
+
+export function useI18n() {
+  const lang = useSettings((s) => s.lang);
+  return useMemo(() => ({ lang, t: makeT(lang), f: makeFmt(lang) }), [lang]);
+}
+
+/** Human label of one selection, e.g. "Arsenal", "Over 2.5", "Chelsea +0.25", "Both score: Yes". */
+export function selLabel(t: T, key: string, home: string, away: string, lang: Lang): string {
+  const k = parseKey(key);
+  const dec = (x: number) => (lang === 'no' ? String(x).replace('.', ',') : String(x));
+  switch (k.market) {
+    case '1X2':
+      return k.side === 'H' ? home : k.side === 'A' ? away : t('sel.draw');
+    case 'OU':
+      return `${k.side === 'O' ? t('sel.over') : t('sel.under')} ${dec(k.line!)}`;
+    case 'AH':
+      return `${k.side === 'H' ? home : away} ${dec(Number(fmtLine(k.line!))) === '0' ? '0' : (k.line! > 0 ? '+' : k.line! < 0 ? '−' : '') + dec(Math.abs(k.line!))}`;
+    case 'BTTS':
+      return `${t('sel.btts')}: ${k.side === 'Y' ? t('sel.yes') : t('sel.no')}`;
+  }
+}
+
+export function legLabel(t: T, leg: BetLeg, lang: Lang): string {
+  return leg.sels.map((s) => selLabel(t, s.key, leg.home, leg.away, lang)).join(' + ');
+}

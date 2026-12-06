@@ -1,0 +1,118 @@
+// Shared domain types. All money is virtual NOK.
+
+export type Profile = 'demo' | 'live';
+export type LeagueCode = 'EPL' | 'UCL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'ELITE';
+export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS';
+export type DataSource = 'demo' | 'apifootball' | 'oddsapi';
+
+export type FixtureStatus =
+  | 'scheduled'
+  | 'live'
+  | 'finished'
+  | 'postponed'
+  | 'cancelled'
+  | 'abandoned'
+  | 'awarded';
+
+export interface Team {
+  id: string;
+  name: string;
+}
+
+/** One priced outcome. `fair` is the de-margined (effective) probability, i.e. 1 / fair odds. */
+export interface Selection {
+  key: string; // '1X2:H' | 'OU:2.5:O' | 'AH:H:-0.25' | 'BTTS:Y' ...
+  odds: number;
+  fair: number;
+  src: 'market' | 'model';
+}
+
+export interface ModelParams {
+  lh: number; // expected home goals
+  la: number; // expected away goals
+  rho: number; // Dixon–Coles low-score correlation
+}
+
+export interface Fixture {
+  id: string;
+  source: DataSource;
+  league: LeagueCode;
+  kickoff: number; // epoch ms
+  home: Team;
+  away: Team;
+  status: FixtureStatus;
+  /** Regular-time (90 min + stoppage) score, used for settlement. */
+  score?: { home: number; away: number };
+  selections: Selection[];
+  model?: ModelParams;
+  /** 1X2 overround of the market (e.g. 0.05), used to price derived markets. */
+  margin?: number;
+  oddsUpdatedAt?: number;
+  updatedAt: number;
+  round?: string;
+  ref?: Record<string, string | number>;
+}
+
+/** Outcome of one selection at a final score. */
+export type Outcome = 'W' | 'HW' | 'P' | 'HL' | 'L';
+export type LegResult = Outcome | 'V'; // V = void
+
+export interface BetSel {
+  key: string;
+  market: MarketType;
+  odds: number;
+  fair: number;
+  src: 'market' | 'model';
+}
+
+export interface BetLeg {
+  fixtureId: string;
+  league: LeagueCode;
+  home: string;
+  away: string;
+  kickoff: number;
+  builder: boolean;
+  sels: BetSel[];
+  odds: number;
+  /** Fair probability of the leg (joint probability for a Bet Builder). */
+  fair: number;
+  /** Expected settlement factor at fair prices (accounts for pushes / half results). */
+  expFactor: number;
+  result?: LegResult;
+  factor?: number;
+  score?: { home: number; away: number };
+  settledAt?: number;
+  /** Last odds seen before kick-off (for closing-line comparison). */
+  closeOdds?: number;
+}
+
+export type BetOutcome = 'won' | 'lost' | 'void';
+
+export interface Bet {
+  id: string;
+  profile: Profile;
+  placedAt: number;
+  stake: number;
+  legs: BetLeg[];
+  odds: number;
+  fair: number;
+  expFactor: number;
+  userProb?: number; // 0..1, the user's own estimate (optional)
+  status: 'open' | 'settled';
+  outcome?: BetOutcome;
+  ret?: number; // amount returned (stake * product of factors)
+  settledAt?: number;
+}
+
+export type LedgerType = 'start' | 'allowance' | 'stake' | 'return';
+
+export interface LedgerEntry {
+  id?: number;
+  profile: Profile;
+  ts: number;
+  type: LedgerType;
+  amount: number; // positive = in, negative = out
+  betId?: string;
+}
+
+export type BetCategory = 'single' | 'acca' | 'builder';

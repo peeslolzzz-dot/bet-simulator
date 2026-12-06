@@ -1,0 +1,190 @@
+import { ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { LEAGUE, LEAGUES } from '../../core/leagues';
+import { dayKey } from '../../core/time';
+import type { Fixture, LeagueCode } from '../../core/types';
+import { useI18n } from '../../i18n';
+import { useSettings } from '../../state/settings';
+import { useSlip } from '../../state/slip';
+import { Chip, Empty, Segmented, cx } from '../kit';
+import { MatchDetail } from './MatchDetail';
+import { OddsButton } from './OddsButton';
+
+type DayFilter = 'all' | 'today' | 'tomorrow';
+
+export function MatchesView({
+  fixtures,
+  now,
+  onRefresh,
+  refreshing,
+  status,
+}: {
+  fixtures: Fixture[];
+  now: number;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  status?: string;
+}) {
+  const { t, f } = useI18n();
+  const enabled = useSettings((s) => s.leagues);
+  const mode = useSettings((s) => s.mode);
+  const [league, setLeague] = useState<LeagueCode | 'all'>('all');
+  const [day, setDay] = useState<DayFilter>('all');
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+
+  const today = dayKey(now);
+  const tomorrow = dayKey(now + 86_400_000);
+  const list = useMemo(() => {
+    const qq = q.trim().toLowerCase();
+    return fixtures.filter((fx) => {
+      if (fx.status !== 'scheduled' && fx.status !== 'live') return false;
+      if (fx.kickoff < now - 3 * 3600_000) return false;
+      if (league !== 'all' && fx.league !== league) return false;
+      const dk = dayKey(fx.kickoff);
+      if (day === 'today' && dk !== today) return false;
+      if (day === 'tomorrow' && dk !== tomorrow) return false;
+      if (qq && !`${fx.home.name} ${fx.away.name}`.toLowerCase().includes(qq)) return false;
+      return true;
+    });
+  }, [fixtures, league, day, q, now, today, tomorrow]);
+
+  const groups = useMemo(() => {
+    const g = new Map<string, Fixture[]>();
+    for (const fx of list) {
+      const k = dayKey(fx.kickoff);
+      if (!g.has(k)) g.set(k, []);
+      g.get(k)!.push(fx);
+    }
+    return [...g.entries()];
+  }, [list]);
+
+  const eliteOff = enabled.includes('ELITE') && !fixtures.some((x) => x.league === 'ELITE');
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="display text-[28px] leading-tight font-semibold sm:text-[32px]">{t('matches.title')}</h1>
+          {status && <p className="mt-0.5 text-sm text-muted">{status}</p>}
+        </div>
+        {onRefresh && (
+          <button
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-sm text-muted hover:text-ink disabled:opacity-50"
+          >
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> {refreshing ? t('matches.refreshing') : t('matches.refresh')}
+          </button>
+        )}
+      </div>
+
+      <div className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:flex-wrap sm:px-0">
+        <Chip active={league === 'all'} onClick={() => setLeague('all')}>
+          {t('common.all')}
+        </Chip>
+        {LEAGUES.filter((l) => enabled.includes(l.code)).map((l) => (
+          <Chip key={l.code} active={league === l.code} onClick={() => setLeague(l.code)} color={l.color}>
+            {l.name}
+          </Chip>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented
+          value={day}
+          onChange={setDay}
+          options={[
+            { value: 'all', label: t('matches.next7') },
+            { value: 'today', label: t('common.today') },
+            { value: 'tomorrow', label: t('common.tomorrow') },
+          ]}
+        />
+        <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-1 sm:max-w-xs">
+          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('common.search')}
+            aria-label={t('common.search')}
+            className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-base text-ink placeholder:text-faint focus:border-chalk/70 focus:outline-none sm:text-sm"
+          />
+        </div>
+      </div>
+
+      {eliteOff && league === 'ELITE' && <p className="text-sm text-muted">{t('matches.offSeason')}</p>}
+
+      {!groups.length ? (
+        <Empty>{mode === 'live' && !fixtures.length ? t('matches.emptyLive') : t('matches.empty')}</Empty>
+      ) : (
+        groups.map(([k, fxs]) => (
+          <section key={k}>
+            <h2 className="sticky top-[64px] z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-sm font-semibold text-muted backdrop-blur first-letter:uppercase">
+              {k === today ? t('common.today') : k === tomorrow ? t('common.tomorrow') : f.dayLong(fxs[0].kickoff)}
+            </h2>
+            <div className="overflow-hidden rounded-2xl border border-line bg-panel">
+              {fxs.map((fx, i) => (
+                <FixtureRow key={fx.id} fx={fx} now={now} first={i === 0} open={open === fx.id} onToggle={() => setOpen(open === fx.id ? null : fx.id)} />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+    </div>
+  );
+}
+
+function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: number; first: boolean; open: boolean; onToggle: () => void }) {
+  const { t, f } = useI18n();
+  const inSlip = useSlip((s) => s.items.find((i) => i.fixtureId === fx.id));
+  const get = (k: string) => fx.selections.find((s) => s.key === k);
+  const lg = LEAGUE[fx.league];
+  const started = fx.status !== 'scheduled' || fx.kickoff <= now;
+  const extra = fx.selections.length - 3;
+  return (
+    <div className={cx(!first && 'border-t border-line')}>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-3 px-3 py-3 sm:px-4 md:grid-cols-[minmax(0,1fr)_minmax(0,330px)_auto]">
+        <button onClick={onToggle} className="flex min-w-0 items-center gap-3 text-left" aria-expanded={open}>
+          <div className="w-12 shrink-0 text-center">
+            {started ? (
+              <span className="text-xs font-semibold text-warn">{fx.status === 'postponed' ? t('matches.postponed') : t('matches.live')}</span>
+            ) : (
+              <span className="display num text-[15px] font-semibold">{f.time(fx.kickoff)}</span>
+            )}
+            <div className="mt-0.5 flex items-center justify-center gap-1 text-[11px] font-semibold text-muted">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: lg.color }} />
+              {lg.short}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="truncate font-medium">{fx.home.name}</div>
+            <div className="truncate font-medium">{fx.away.name}</div>
+          </div>
+          {inSlip && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-chalk md:hidden" aria-hidden />}
+        </button>
+        {fx.selections.length && !started ? (
+          <div className="grid grid-cols-3 gap-2">
+            <OddsButton fx={fx} sel={get('1X2:H')} label="1" compact />
+            <OddsButton fx={fx} sel={get('1X2:D')} label="X" compact />
+            <OddsButton fx={fx} sel={get('1X2:A')} label="2" compact />
+          </div>
+        ) : (
+          <div className="text-sm text-muted md:text-right">{started ? '' : t('matches.noOdds')}</div>
+        )}
+        {!started && fx.selections.length > 3 && (
+          <button
+            onClick={onToggle}
+            className={cx(
+              'inline-flex h-11 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium whitespace-nowrap',
+              open ? 'border-chalk/60 text-ink' : 'border-line text-muted hover:text-ink',
+            )}
+          >
+            {open ? t('matches.less') : t('matches.more', { n: extra })}
+            <ChevronDown size={15} className={cx('transition-transform', open && 'rotate-180')} />
+          </button>
+        )}
+      </div>
+      {open && !started && <MatchDetail fx={fx} now={now} />}
+    </div>
+  );
+}

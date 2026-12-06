@@ -1,0 +1,131 @@
+@import 'tailwindcss';
+
+/*
+  VOICE   calm, analytical – a matchday data desk, not a casino
+  IDEA    the floodlit pitch at night: deep turf-black ground, chalk-line accent
+  COLOUR  turf black #0a0f0c, panel greens, chalk lime #c6f45a for picks, green/red only for results
+  TYPE    Inter Tight for figures & headings, Inter for text, tabular numbers everywhere
+  LAYOUT  list of matches + persistent slip column on desktop, bottom tabs on phones
+*/
+
+@theme {
+  --color-bg: #0a0f0c;
+  --color-panel: #111814;
+  --color-panel2: #172019;
+  --color-raise: #1d2820;
+  --color-line: #233128;
+  --color-line2: #2e3f34;
+  --color-ink: #e8f0ea;
+  --color-muted: #93a59a;
+  --color-faint: #66786d;
+  --color-chalk: #c6f45a;
+  --color-chalk-ink: #0e1608;
+  --color-win: #3ddc84;
+  --color-loss: #ff6b6b;
+  --color-warn: #f5b942;
+  --color-info: #7cc4ff;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Inter Tight', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+@layer base {
+  * {
+    min-width: 0;
+  }
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-chalk);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@layer base {
+  input,
+  select,
+  button,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* subtle pitch texture behind the header */
+.turf {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 64px, transparent 64px 128px),
+    linear-gradient(180deg, #0f1712, #0a0f0c);
+}
+
+.recharts-cartesian-grid line {
+  stroke: var(--color-line);
+}
+.recharts-text {
+  fill: var(--color-muted);
+  font-size: 12px;
+}
+
+@keyframes pop {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.pop {
+  animation: pop 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
+}

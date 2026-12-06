@@ -1,0 +1,262 @@
+// Market definitions: selection keys, evaluation at a final score, and pricing from the model.
+import { MAX_GOALS, outcomeProbs, scoreMatrix, type ScoreMatrix } from './model';
+import type { MarketType, ModelParams, Outcome, Selection } from './types';
+
+/*
+ Selection keys
+   1X2:H | 1X2:D | 1X2:A
+   OU:<line>:O | OU:<line>:U          e.g. OU:2.5:O
+   AH:H:<line> | AH:A:<line>          line is the handicap applied to that team, e.g. AH:H:-0.25, AH:A:+0.25
+   BTTS:Y | BTTS:N
+*/
+
+export function fmtLine(x: number): string {
+  const r = Math.round(x * 4) / 4;
+  if (r === 0) return '0';
+  return (r > 0 ? '+' : '') + String(r);
+}
+
+export function marketOf(key: string): MarketType {
+  return key.split(':')[0] as MarketType;
+}
+
+export interface ParsedKey {
+  market: MarketType;
+  side: string; // H/D/A, O/U, Y/N
+  line?: number;
+}
+
+export function parseKey(key: string): ParsedKey {
+  const p = key.split(':');
+  switch (p[0]) {
+    case '1X2':
+      return { market: '1X2', side: p[1] };
+    case 'OU':
+      return { market: 'OU', side: p[2], line: Number(p[1]) };
+    case 'AH':
+      return { market: 'AH', side: p[1], line: Number(p[2]) };
+    case 'BTTS':
+      return { market: 'BTTS', side: p[1] };
+  }
+  throw new Error('Unknown selection key ' + key);
+}
+
+export const key1x2 = (s: 'H' | 'D' | 'A') => `1X2:${s}`;
+export const keyOU = (line: number, s: 'O' | 'U') => `OU:${line}:${s}`;
+export const keyAH = (s: 'H' | 'A', line: number) => `AH:${s}:${fmtLine(line)}`;
+export const keyBTTS = (s: 'Y' | 'N') => `BTTS:${s}`;
+
+/** Group id: selections in the same group are mutually exclusive outcomes of one market. */
+export function groupOf(key: string): string {
+  const k = parseKey(key);
+  if (k.market === 'OU') return `OU:${k.line}`;
+  if (k.market === 'AH') return `AH:${fmtLine(k.side === 'H' ? k.line! : -k.line!)}`;
+  return k.market;
+}
+
+/** The opposite side of a two-way market (for de-margining). */
+export function counterpartOf(key: string): string | null {
+  const k = parseKey(key);
+  if (k.market === 'OU') return keyOU(k.line!, k.side === 'O' ? 'U' : 'O');
+  if (k.market === 'AH') return keyAH(k.side === 'H' ? 'A' : 'H', -k.line!);
+  if (k.market === 'BTTS') return keyBTTS(k.side === 'Y' ? 'N' : 'Y');
+  return null;
+}
+
+/** True when the line can produce a push or half result (whole or quarter lines). */
+export function canPush(key: string): boolean {
+  const k = parseKey(key);
+  if (k.line === undefined) return false;
+  // half lines (x.5) are the only ones that always produce a clean win or loss
+  return Math.abs(Math.round(k.line * 4) % 4) !== 2;
+}
+
+// v4 = 4 * (value relative to the line). >0 win, 0 push, <0 loss.
+function single(v4: number): 'W' | 'P' | 'L' {
+  return v4 > 0 ? 'W' : v4 < 0 ? 'L' : 'P';
+}
+
+/**
+ * Asian-style settlement. `base` is the integer margin (goal difference or total) and the
+ * selection wins when base + line > 0. Quarter lines split the stake over line±0.25.
+ */
+function asian(base: number, line4: number): Outcome {
+  if (Math.abs(line4 % 2) === 1) {
+    const a = single(4 * base + line4 - 1);
+    const b = single(4 * base + line4 + 1);
+    if (a === b) return a;
+    const pair = [a, b].sort().join('');
+    if (pair === 'PW') return 'HW';
+    if (pair === 'LP') return 'HL';
+    return 'P'; // W+L cannot happen with adjacent lines
+  }
+  return single(4 * base + line4);
+}
+
+export function evaluate(key: string, h: number, a: number): Outcome {
+  const k = parseKey(key);
+  switch (k.market) {
+    case '1X2':
+      if (k.side === 'H') return h > a ? 'W' : 'L';
+      if (k.side === 'A') return a > h ? 'W' : 'L';
+      return h === a ? 'W' : 'L';
+    case 'BTTS': {
+      const both = h > 0 && a > 0;
+      return (k.side === 'Y') === both ? 'W' : 'L';
+    }
+    case 'OU': {
+      const line4 = Math.round(k.line! * 4);
+      const t = h + a;
+      // over wins when t - line > 0  → base = t, line = -line ; under wins when line - t > 0 → base = -t, line = +line
+      return k.side === 'O' ? asian(t, -line4) : asian(-t, line4);
+    }
+    case 'AH': {
+      const line4 = Math.round(k.line! * 4);
+      const diff = k.side === 'H' ? h - a : a - h;
+      return asian(diff, line4);
+    }
+  }
+}
+
+/** Settlement factor: amount returned per unit staked. */
+export function factorOf(o: Outcome | 'V', odds: number): number {
+  switch (o) {
+    case 'W':
+      return odds;
+    case 'HW':
+      return (odds + 1) / 2;
+    case 'P':
+    case 'V':
+      return 1;
+    case 'HL':
+      return 0.5;
+    case 'L':
+      return 0;
+  }
+}
+
+export interface Dist {
+  W: number;
+  HW: number;
+  P: number;
+  HL: number;
+  L: number;
+}
+
+export function distribution(key: string, m: ScoreMatrix): Dist {
+  const d: Dist = { W: 0, HW: 0, P: 0, HL: 0, L: 0 };
+  for (let h = 0; h <= MAX_GOALS; h++)
+    for (let a = 0; a <= MAX_GOALS; a++) d[evaluate(key, h, a)] += m[h][a];
+  return d;
+}
+
+/** Odds at which expected return equals the stake. */
+export function fairOddsFromDist(d: Dist): number {
+  const num = 1 - d.P - d.HW / 2 - d.HL / 2;
+  const den = d.W + d.HW / 2;
+  if (den <= 1e-9) return 1000;
+  return num / den;
+}
+
+export function expectedFactor(d: Dist, odds: number): number {
+  return d.W * odds + d.HW * ((odds + 1) / 2) + d.P + d.HL * 0.5;
+}
+
+export function roundOdds(o: number): number {
+  if (!isFinite(o) || o > 1000) return 1000;
+  if (o < 1.01) return 1.01;
+  if (o < 2) return Math.round(o * 100) / 100;
+  if (o < 5) return Math.round(o * 50) / 50;
+  if (o < 10) return Math.round(o * 20) / 20;
+  return Math.round(o * 4) / 4;
+}
+
+/** Proportional de-margining of a set of mutually exclusive odds. Returns probabilities and the overround. */
+export function devig(odds: number[]): { probs: number[]; overround: number } {
+  const inv = odds.map((o) => 1 / o);
+  const s = inv.reduce((a, b) => a + b, 0);
+  return { probs: inv.map((x) => x / s), overround: s - 1 };
+}
+
+export const OU_LINES = [0.5, 1.5, 2.5, 3.5, 4.5];
+
+/** Price every market from the model with a given margin (used by demo mode and to fill gaps). */
+export function modelSelections(p: ModelParams, margin: number): Selection[] {
+  const m = scoreMatrix(p);
+  const out: Selection[] = [];
+  const o = outcomeProbs(m);
+  const push = (key: string, fair: number, mult = 1) => {
+    if (fair <= 0.004 || fair >= 0.995) return;
+    const odds = roundOdds(1 / (fair * (1 + margin * mult)));
+    if (odds < 1.02 || odds > 101) return;
+    out.push({ key, odds, fair, src: 'model' });
+  };
+  push(key1x2('H'), o.H);
+  push(key1x2('D'), o.D);
+  push(key1x2('A'), o.A);
+  for (const line of OU_LINES) {
+    const ov = distribution(keyOU(line, 'O'), m).W;
+    push(keyOU(line, 'O'), ov, 1.1);
+    push(keyOU(line, 'U'), 1 - ov, 1.1);
+  }
+  // BTTS
+  const yes = distribution(keyBTTS('Y'), m).W;
+  push(keyBTTS('Y'), yes, 1.2);
+  push(keyBTTS('N'), 1 - yes, 1.2);
+  // Asian handicap: find the balanced line, then offer neighbouring lines.
+  for (const s of ahSelections(m, margin)) out.push(s);
+  return out;
+}
+
+export function ahFair(key: string, m: ScoreMatrix): number {
+  return 1 / fairOddsFromDist(distribution(key, m));
+}
+
+export function balancedAhLine(m: ScoreMatrix): number {
+  let best = 0,
+    bestGap = Infinity;
+  for (let q = -14; q <= 14; q++) {
+    const line = q / 4;
+    const fh = fairOddsFromDist(distribution(keyAH('H', line), m));
+    const fa = fairOddsFromDist(distribution(keyAH('A', -line), m));
+    const gap = Math.abs(fh - fa);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = line;
+    }
+  }
+  return best;
+}
+
+function ahSelections(m: ScoreMatrix, margin: number): Selection[] {
+  const main = balancedAhLine(m);
+  const lines = [-1, -0.5, -0.25, 0, 0.25, 0.5, 1].map((d) => main + d);
+  const out: Selection[] = [];
+  for (const line of lines) {
+    const kh = keyAH('H', line);
+    const ka = keyAH('A', -line);
+    const fh = ahFair(kh, m);
+    const fa = ahFair(ka, m);
+    // effective probabilities of a two-way market sum to ~1; normalise then add margin
+    const s = fh + fa;
+    const ph = fh / s,
+      pa = fa / s;
+    const oh = roundOdds(1 / (ph * (1 + margin)));
+    const oa = roundOdds(1 / (pa * (1 + margin)));
+    if (oh < 1.04 || oa < 1.04 || oh > 15 || oa > 15) continue;
+    out.push({ key: kh, odds: oh, fair: ph, src: 'model' });
+    out.push({ key: ka, odds: oa, fair: pa, src: 'model' });
+  }
+  return out;
+}
+
+/** Sort order for displaying a market's selections. */
+export function sortKeyValue(key: string): number {
+  const k = parseKey(key);
+  const sideOrder: Record<string, number> = { H: 0, D: 1, A: 2, O: 0, U: 1, Y: 0, N: 1 };
+  if (k.market === 'AH') {
+    const homeLine = k.side === 'H' ? k.line! : -k.line!;
+    return homeLine * 10 + sideOrder[k.side];
+  }
+  return (k.line ?? 0) * 10 + sideOrder[k.side];
+}

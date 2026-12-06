@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useState } from 'react';
+import { priceBuilder, builderSupports } from '../../core/builder';
+import { LEAGUE } from '../../core/leagues';
+import { fmtLine, parseKey, sortKeyValue } from '../../core/markets';
+import { bttsProb, overProb, scoreMatrix, topScores } from '../../core/model';
+import type { Fixture, Selection } from '../../core/types';
+import type { H2HRow, StandingRow } from '../../data/demo/generator';
+import { h2hFor, standingsFor } from '../../data/sync';
+import { selLabel, useI18n } from '../../i18n';
+import { useSettings } from '../../state/settings';
+import { useSlip } from '../../state/slip';
+import { Badge, Button, Segmented, Toggle, cx } from '../kit';
+import { OddsButton } from './OddsButton';
+
+export function MatchDetail({ fx, now }: { fx: Fixture; now: number }) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'markets' | 'analysis'>('markets');
+  return (
+    <div className="border-t border-line bg-bg/40 px-3 pt-3 pb-4 sm:px-4">
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'markets', label: t('detail.markets') },
+          { value: 'analysis', label: t('detail.analysis') },
+        ]}
+        className="mb-4 w-full sm:w-auto"
+      />
+      {tab === 'markets' ? <Markets fx={fx} /> : <Analysis fx={fx} now={now} />}
+    </div>
+  );
+}
+
+function Markets({ fx }: { fx: Fixture }) {
+  const { t, f, lang } = useI18n();
+  const builderOn = useSlip((s) => s.builderOn.includes(fx.id));
+  const toggleBuilder = useSlip((s) => s.toggleBuilder);
+  const item = useSlip((s) => s.items.find((i) => i.fixtureId === fx.id));
+  const by = (prefix: string) => fx.selections.filter((s) => s.key.startsWith(prefix)).sort((a, b) => sortKeyValue(a.key) - sortKeyValue(b.key));
+  const get = (k: string) => fx.selections.find((s) => s.key === k);
+  const label = (s: Selection) => selLabel(t, s.key, fx.home.name, fx.away.name, lang);
+
+  const ou = by('OU:');
+  const ouLines = [...new Set(ou.map((s) => parseKey(s.key).line!))].sort((a, b) => a - b);
+  const ah = by('AH:H:');
+  const builderPrice = item && item.keys.length > 1 ? priceBuilder(item.keys, fx) : null;
+  const dis = (k: string) => builderOn && !builderSupports(k);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel2 px-3 py-2.5">
+        <Toggle checked={builderOn} onChange={(v) => toggleBuilder(fx.id, v)} label={t('detail.builder')} />
+        {builderPrice?.ok && (
+          <span className="text-sm text-muted">
+            {t('detail.builderOdds')} <span className="display num ml-1 text-base font-semibold text-chalk">{f.odds(builderPrice.odds)}</span>
+          </span>
+        )}
+        {builderOn && <p className="w-full text-xs text-muted">{t('detail.builderHint')}</p>}
+      </div>
+
+      <MarketBlock title={t('market.1X2')}>
+        <div className="grid grid-cols-3 gap-2">
+          {(['H', 'D', 'A'] as const).map((s) => {
+            const sel = get(`1X2:${s}`);
+            return <OddsButton key={s} fx={fx} sel={sel} label={sel ? label(sel) : s} />;
+          })}
+        </div>
+      </MarketBlock>
+
+      {ouLines.length > 0 && (
+        <MarketBlock title={t('market.OU')}>
+          <div className="grid grid-cols-2 gap-2">
+            {ouLines.map((line) =>
+              (['O', 'U'] as const).map((side) => {
+                const sel = get(`OU:${line}:${side}`);
+                return <OddsButton key={`${line}${side}`} fx={fx} sel={sel} label={sel ? label(sel) : ''} disabled={sel && dis(sel.key)} compact />;
+              }),
+            )}
+          </div>
+        </MarketBlock>
+      )}
+
+      {ah.length > 0 && (
+        <MarketBlock title={t('market.AH')}>
+          <div className="grid grid-cols-2 gap-2">
+            {ah.map((h) => {
+              const line = parseKey(h.key).line!;
+              const a = get(`AH:A:${fmtLine(-line)}`);
+              return [
+                <OddsButton key={h.key} fx={fx} sel={h} label={label(h)} disabled={dis(h.key)} compact />,
+                <OddsButton key={h.key + 'a'} fx={fx} sel={a} label={a ? label(a) : ''} disabled={a && dis(a.key)} compact />,
+              ];
+            })}
+          </div>
+        </MarketBlock>
+      )}
+
+      {get('BTTS:Y') && (
+        <MarketBlock title={t('market.BTTS')}>
+          <div className="grid grid-cols-2 gap-2">
+            <OddsButton fx={fx} sel={get('BTTS:Y')} label={t('sel.yes')} />
+            <OddsButton fx={fx} sel={get('BTTS:N')} label={t('sel.no')} />
+          </div>
+        </MarketBlock>
+      )}
+      {fx.selections.some((s) => s.src === 'model') && (
+        <p className="flex items-center gap-2 text-xs text-muted">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-info" /> {t('detail.modelBadge')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MarketBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function Analysis({ fx, now }: { fx: Fixture; now: number }) {
+  const { t, f } = useI18n();
+  const mode = useSettings((s) => s.mode);
+  const settings = useSettings();
+  const [table, setTable] = useState<StandingRow[] | null | undefined>(undefined);
+  const [h2h, setH2h] = useState<H2HRow[] | null | undefined>(undefined);
+  const [h2hBusy, setH2hBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    standingsFor(mode, fx.league, now).then((r) => live && setTable(r));
+    if (mode === 'demo') h2hFor(mode, settings, fx, now).then((r) => live && setH2h(r));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fx.id, mode]);
+
+  const m = useMemo(() => (fx.model ? scoreMatrix(fx.model) : null), [fx.model]);
+  const p = { H: fx.selections.find((s) => s.key === '1X2:H')?.fair, D: fx.selections.find((s) => s.key === '1X2:D')?.fair, A: fx.selections.find((s) => s.key === '1X2:A')?.fair };
+  const rows = table?.filter((r) => r.teamId === fx.home.id || r.teamId === fx.away.id || r.team === fx.home.name || r.team === fx.away.name) ?? [];
+
+  const loadH2h = async () => {
+    setH2hBusy(true);
+    try {
+      setH2h(await h2hFor(mode, settings, fx, now));
+    } catch {
+      setH2h(null);
+    } finally {
+      setH2hBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <div className="space-y-4">
+        {p.H !== undefined && (
+          <div>
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">{t('an.probabilities')}</h3>
+            <div className="flex h-9 overflow-hidden rounded-lg text-xs font-semibold">
+              {[
+                { k: 'H', v: p.H!, c: 'bg-chalk text-chalk-ink', l: fx.home.name },
+                { k: 'D', v: p.D!, c: 'bg-line2 text-ink', l: t('sel.draw') },
+                { k: 'A', v: p.A!, c: 'bg-info text-[#05223a]', l: fx.away.name },
+              ].map((x) => (
+                <div key={x.k} className={cx('flex items-center justify-center px-1', x.c)} style={{ width: `${x.v * 100}%` }} title={x.l}>
+                  <span className="num truncate">{f.pct0(x.v)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-1 flex justify-between text-xs text-muted">
+              <span className="truncate">{fx.home.name}</span>
+              <span>{t('sel.draw')}</span>
+              <span className="truncate text-right">{fx.away.name}</span>
+            </div>
+          </div>
+        )}
+        {m && fx.model && (
+          <div className="grid grid-cols-2 gap-2">
+            <Mini label={t('an.xg')} value={`${fx.model.lh.toFixed(2)}–${fx.model.la.toFixed(2)}`} />
+            <Mini label={t('an.over25')} value={f.pct0(overProb(m, 2.5))} />
+            <Mini label={t('an.btts')} value={f.pct0(bttsProb(m))} />
+            <Mini label={t('an.margin')} value={fx.margin !== undefined ? f.pct(fx.margin) : '–'} />
+          </div>
+        )}
+        {m && (
+          <div>
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">{t('an.likelyScores')}</h3>
+            <div className="flex flex-wrap gap-2">
+              {topScores(m, 6).map((s) => (
+                <span key={`${s.h}-${s.a}`} className="num rounded-lg border border-line bg-panel2 px-2.5 py-1.5 text-sm">
+                  <span className="display font-semibold">
+                    {s.h}–{s.a}
+                  </span>{' '}
+                  <span className="text-muted">{f.pct0(s.p)}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-4">
+        <div>
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">
+            {t('an.table')} · {LEAGUE[fx.league].name}
+          </h3>
+          {table === undefined ? null : !rows.length ? (
+            <p className="text-sm text-muted">{t('an.noTable')}</p>
+          ) : (
+            <table className="num w-full text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="w-8 py-1 text-left font-medium">{t('an.pos')}</th>
+                  <th className="py-1 text-left font-medium" />
+                  <th className="w-8 py-1 text-right font-medium">{t('an.played')}</th>
+                  <th className="w-10 py-1 text-right font-medium">{t('an.gd')}</th>
+                  <th className="w-10 py-1 text-right font-medium">{t('an.pts')}</th>
+                  <th className="hidden w-28 py-1 pl-3 text-left font-medium sm:table-cell">{t('an.form')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.teamId} className="border-t border-line">
+                    <td className="py-1.5">{r.rank}</td>
+                    <td className="truncate py-1.5 font-medium">{r.team}</td>
+                    <td className="py-1.5 text-right">{r.played}</td>
+                    <td className="py-1.5 text-right">{r.gf - r.ga > 0 ? '+' : ''}{r.gf - r.ga}</td>
+                    <td className="py-1.5 text-right font-semibold">{r.pts}</td>
+                    <td className="hidden py-1.5 pl-3 sm:table-cell">
+                      <Form s={r.form} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div>
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">{t('an.h2h')}</h3>
+          {h2h === undefined ? (
+            fx.source === 'apifootball' ? (
+              <Button size="sm" variant="outline" onClick={loadH2h} disabled={h2hBusy}>
+                {t('an.loadH2h')}
+              </Button>
+            ) : mode === 'live' ? (
+              <p className="text-sm text-muted">{t('an.noH2h')}</p>
+            ) : null
+          ) : !h2h?.length ? (
+            <p className="text-sm text-muted">{t('an.noH2h')}</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {h2h.map((r, i) => (
+                <li key={i} className="num flex items-center justify-between gap-3 border-t border-line py-1.5 first:border-0">
+                  <span className="w-24 shrink-0 text-xs text-muted">{f.date(r.date)}</span>
+                  <span className="flex-1 truncate text-right">{r.home}</span>
+                  <span className="display w-12 text-center font-semibold">
+                    {r.hg}–{r.ag}
+                  </span>
+                  <span className="flex-1 truncate">{r.away}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Mini({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-panel2 px-3 py-2">
+      <div className="truncate text-[11px] text-muted">{label}</div>
+      <div className="display num text-base font-semibold">{value}</div>
+    </div>
+  );
+}
+
+export function Form({ s }: { s: string }) {
+  return (
+    <span className="inline-flex gap-1">
+      {s.split('').map((c, i) => (
+        <span
+          key={i}
+          className={cx(
+            'flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold',
+            c === 'W' ? 'bg-win/20 text-win' : c === 'L' ? 'bg-loss/20 text-loss' : 'bg-line2 text-muted',
+          )}
+        >
+          {c}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export { Badge };
