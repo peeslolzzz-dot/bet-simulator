@@ -7,7 +7,7 @@ A risk-free alternative to sports betting. You predict real football matches wit
 ## Features
 
 - **An app on every device:** installable from the browser on computers, Android phones and iPhones (Settings → *Install app*), full screen, and it works offline. Ready to be packaged for Google Play and the App Store (see *App stores* below).
-- **Leagues:** Premier League, Champions League, La Liga, Serie A, Bundesliga and Eliteserien (shown only when in season).
+- **Leagues:** Premier League, Champions League, Europa League, Conference League, La Liga, Serie A, Bundesliga, Ligue 1, the Championship, Eliteserien and national teams (European competitions, the World Cup and its qualifiers, and friendlies with a European or major nation). A league shows only while it has matches coming up.
 - **Every price is made by the app itself.** No bookmaker prices, no API keys, no paid services: odds come from the app's own team ratings (see *How the odds are made*).
 - **Live (in-play) predictions:** while a match is on, the app shows the minute and the score and prices the match live from the score, the time left and red cards. Prices update every 10 seconds.
 - **Markets**, before and during the match:
@@ -36,14 +36,14 @@ A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.
 | Source | What it gives |
 |---|---|
 | [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures, and every finished match with goals, expected goals, corners and cards (results only; its bookmaker odds are not used). |
-| [LiveScore](https://www.livescore.com/) (the public data behind its site) | Fixtures of all six leagues (the Champions League included), a year of results from these and other top European leagues and the European cups (for the team ratings), and per match: score minutes after the whistle, every goal and card with the player, line-ups and corners (75 days of player history). Only the robot reads it. |
+| [LiveScore](https://www.livescore.com/) (the public data behind its site) | Fixtures of every covered competition (the European cups and national teams included), a year of results from these and other top European leagues and the European cups (for the team ratings), and per match: score minutes after the whistle, every goal and card with the player, line-ups and corners (75 days of player history). Only the robot reads it. |
 | [BBC Sport](https://www.bbc.com/sport/football/scores-fixtures) scores | The live minute, score and red cards for in-play prices, read **by the app itself** every 10 seconds while a match is on, and the final score with the minute of every goal the moment the match ends. |
 | [Fantasy Premier League](https://fantasy.premierleague.com/) | Premier League players with goals, expected goals, minutes and injury news; scorers, cards and who played per match. |
 | ESPN's public match feed | Extra fixtures and match details, read from the browser where it is allowed to. |
 
 ### How the odds are made
 
-- **Match markets** (result, goals, handicap, both teams to score and everything built on the final score): a goals model. Each team gets an attack and a defence rating fitted to its results over the last year (recent matches count more; expected goals are blended in where available) plus home advantage. The European cups link the leagues, so a Champions League match between two countries is priced on one scale. Every market comes from the resulting probability of each final score, with the house margin added.
+- **Match markets** (result, goals, handicap, both teams to score and everything built on the final score): a goals model. Each team gets an attack and a defence rating fitted to its results over the last year (recent matches count more; expected goals are blended in where available) plus home advantage. The European cups link the leagues, so a Champions League match between two countries is priced on one scale. National teams are rated the same way from the public-domain [list of international results](https://github.com/martj42/international_results) (CC0), with neutral grounds, a longer memory, and home advantage and rating gaps softened. Every market comes from the resulting probability of each final score, with the house margin added.
 - **In play:** the same model for the goals still to come (scaled to the time left and adjusted for red cards), added to the current score. Prices are suspended while a goal is being checked, if the live data is more than 45 seconds old, and from the 85th minute. A prediction is accepted after a 10-second check, and a prediction is void if a goal or red card that the app had not shown yet came before it or up to 2 minutes after it, so a faster TV picture gives no edge.
 - **Corners and cards:** each team's recent averages. **Goalscorers:** each player's share of his team's goals (expected goals, minutes and injury news in the Premier League). **Player cards:** cards per appearance.
 
