@@ -176,6 +176,7 @@ describe('LiveScore parsing', () => {
     expect(d.played).not.toContain('ls:188'); // booked on the bench, never came on
     expect(d.played).not.toContain('ls:199');
     expect(d.booked).toEqual(expect.arrayContaining(['ls:21', 'ls:188']));
+    expect(d.timeline).toEqual([{ m: 10, k: 'g' }, { m: 30, k: 'g' }, { m: 70, k: 'g' }, { m: 88, k: 'r' }]);
     // without a line-up there is nothing to settle player selections with
     expect(parseLsDetails(inc, {}, {})).toBeNull();
   });

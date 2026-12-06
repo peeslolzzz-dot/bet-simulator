@@ -62,7 +62,7 @@ export const useSlip = create<SlipState>()(
         const item = items.find((i) => i.fixtureId === fx.id);
         const odds = oddsOf(fx, key);
         if (!item) {
-          const next: SlipItem = { fixtureId: fx.id, builder: builderOn.includes(fx.id), keys: [key], seen: { [key]: odds } };
+          const next: SlipItem = { fixtureId: fx.id, builder: !fx.live && builderOn.includes(fx.id), keys: [key], seen: { [key]: odds } };
           const all = [...items, next];
           set({ items: all, mode: all.length === 2 && mode === 'single' ? 'acca' : mode });
           return { kind: 'added' };
@@ -70,6 +70,11 @@ export const useSlip = create<SlipState>()(
         if (item.keys.includes(key)) {
           get().removeKey(fx.id, key);
           return { kind: 'removed' };
+        }
+        if (fx.live) {
+          // in play: one selection per match (no Bet Builder), so a new pick replaces the old one
+          set({ items: items.map((i) => (i.fixtureId === fx.id ? { ...i, builder: false, keys: [key], seen: { [key]: odds } } : i)) });
+          return { kind: 'added' };
         }
         if (item.builder) {
           const keys = [...item.keys, key];

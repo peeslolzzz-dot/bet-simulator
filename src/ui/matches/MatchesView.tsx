@@ -139,14 +139,22 @@ function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: numb
   const inSlip = useSlip((s) => s.items.find((i) => i.fixtureId === fx.id));
   const get = (k: string) => fx.selections.find((s) => s.key === k);
   const lg = LEAGUE[fx.league];
-  const started = fx.status !== 'scheduled' || fx.kickoff <= now;
+  const live = fx.live;
+  // in play: prices open while the live data is fresh; otherwise closed from kick-off
+  const started = !live && (fx.status !== 'scheduled' || fx.kickoff <= now);
+  const suspended = !!live && !fx.selections.length;
   const extra = fx.selections.length - 3;
   return (
     <div className={cx(!first && 'border-t border-line')}>
       <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-3 px-3 py-3 sm:px-4 md:grid-cols-[minmax(0,1fr)_minmax(0,330px)_auto]">
         <button onClick={onToggle} className="flex min-w-0 items-center gap-3 text-left" aria-expanded={open}>
           <div className="w-12 shrink-0 text-center">
-            {started ? (
+            {live ? (
+              <span className="num text-xs font-semibold text-win">
+                <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-win align-middle" aria-hidden />
+                {live.halfTime ? t('live.ht') : f.minute(live.minute)}
+              </span>
+            ) : started ? (
               <span className="text-xs font-semibold text-warn">{fx.status === 'postponed' ? t('matches.postponed') : t('matches.live')}</span>
             ) : (
               <span className="display num text-[15px] font-semibold">{f.time(fx.kickoff)}</span>
@@ -156,9 +164,15 @@ function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: numb
               {lg.short}
             </div>
           </div>
-          <div className="min-w-0">
-            <div className="truncate font-medium">{fx.home.name}</div>
-            <div className="truncate font-medium">{fx.away.name}</div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="truncate font-medium">{fx.home.name}</span>
+              {live && <span className="display num ml-auto font-semibold">{live.score.home}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="truncate font-medium">{fx.away.name}</span>
+              {live && <span className="display num ml-auto font-semibold">{live.score.away}</span>}
+            </div>
           </div>
           {inSlip && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-chalk md:hidden" aria-hidden />}
         </button>
@@ -169,7 +183,7 @@ function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: numb
             <OddsButton fx={fx} sel={get('1X2:A')} label="2" compact />
           </div>
         ) : (
-          <div className="text-sm text-muted md:text-right">{started ? '' : t('matches.noOdds')}</div>
+          <div className="text-sm text-muted md:text-right">{suspended ? t('live.suspended') : started ? '' : t('matches.noOdds')}</div>
         )}
         {!started && fx.selections.length > 3 && (
           <button

@@ -56,3 +56,38 @@ describe('BBC scores feed', () => {
     expect(u.searchParams.get('selectedStartDate')).toBe('2026-11-28');
   });
 });
+
+describe('BBC live state', () => {
+  const goal = (name: string, type: string, t: string) => ({ playerName: name, actionType: 'goal', actions: [{ type, timeLabel: { value: t } }] });
+  const card = (name: string, type: string, t: string) => ({ playerName: name, actionType: 'card', actions: [{ type, timeLabel: { value: t } }] });
+  const mid = (label: string, home: any, away: any) => ({
+    eventGroups: [{ secondaryGroups: [{ events: [{ id: 'm', startDateTime: '2026-12-06T14:00:00Z', status: 'MidEvent', periodLabel: { value: label }, home, away }] }] }],
+  });
+
+  it('reads minute, score, red cards and the timeline', () => {
+    const [e] = parseBbc(
+      mid(
+        "67'",
+        { fullName: 'Leeds United', score: '2', scoreUnconfirmed: '2', actions: [goal('A', 'Goal', "12'"), goal('B', 'Penalty', "45'+2"), card('C', 'Red Card', "50'")] },
+        { fullName: 'Everton', score: '1', scoreUnconfirmed: '1', actions: [goal('D', 'Own Goal', "30'"), card('E', 'Yellow Card', "20'")] },
+      ),
+    );
+    expect(e.status).toBe('live');
+    expect(e.live).toEqual({ minute: 67, score: { home: 2, away: 1 }, reds: { home: 1, away: 0 } });
+    expect(e.timeline).toEqual([
+      { m: 12, k: 'g' },
+      { m: 30, k: 'g' },
+      { m: 45.02, k: 'g' },
+      { m: 50, k: 'r' },
+    ]);
+  });
+
+  it('suspends while a goal is unconfirmed or the minute is unknown', () => {
+    const a = parseBbc(mid("70'", { fullName: 'A', score: '1', scoreUnconfirmed: '2' }, { fullName: 'B', score: '0', scoreUnconfirmed: '0' }))[0];
+    expect(a.live).toMatchObject({ suspended: true, score: { home: 2, away: 0 } });
+    const b = parseBbc(mid('In Play', { fullName: 'A', score: '0' }, { fullName: 'B', score: '0' }))[0];
+    expect(b.live?.suspended).toBe(true);
+    const c = parseBbc(mid('HT', { fullName: 'A', score: '0' }, { fullName: 'B', score: '0' }))[0];
+    expect(c.live).toEqual({ minute: 45, halfTime: true, score: { home: 0, away: 0 }, reds: { home: 0, away: 0 } });
+  });
+});

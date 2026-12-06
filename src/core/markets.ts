@@ -250,7 +250,11 @@ export const OU_LINES = [0.5, 1.5, 2.5, 3.5, 4.5];
 
 /** Price every market from the model with a given margin (used by demo mode and to fill gaps). */
 export function modelSelections(p: ModelParams, margin: number): Selection[] {
-  const m = scoreMatrix(p);
+  return matrixSelections(scoreMatrix(p), margin);
+}
+
+/** Every score market from a final-score matrix (also used for in-play prices). */
+export function matrixSelections(m: ScoreMatrix, margin: number, ouLines: number[] = OU_LINES): Selection[] {
   const out: Selection[] = [];
   const o = outcomeProbs(m);
   const push = (key: string, fair: number, mult = 1) => {
@@ -262,7 +266,7 @@ export function modelSelections(p: ModelParams, margin: number): Selection[] {
   push(key1x2('H'), o.H);
   push(key1x2('D'), o.D);
   push(key1x2('A'), o.A);
-  for (const line of OU_LINES) {
+  for (const line of ouLines) {
     const ov = distribution(keyOU(line, 'O'), m).W;
     push(keyOU(line, 'O'), ov, 1.1);
     push(keyOU(line, 'U'), 1 - ov, 1.1);

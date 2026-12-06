@@ -658,8 +658,11 @@ export async function runRobot(opts: {
       if (open(f)) finish(f, { home: q.hg, away: q.ag });
       const cur = fixtures.get(f.id)!;
       const s0 = cur.stats ?? {};
+      const tlGoals = det.timeline.filter((x) => x.k === 'g').length;
       fixtures.set(f.id, {
         ...cur,
+        // goals and red cards by minute: in-play predictions are checked against them
+        ...(!cur.timeline && tlGoals === q.hg + q.ag ? { timeline: det.timeline } : {}),
         stats: {
           ...s0,
           ...(det.corners ? { corners: det.corners } : {}),

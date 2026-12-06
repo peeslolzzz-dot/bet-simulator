@@ -4,6 +4,8 @@ import { LEAGUE } from './core/leagues';
 import { requestPersistence } from './data/db';
 import { maybeRunBrowserRobot } from './data/browserFeed';
 import { quickResults } from './data/quickResults';
+import { LIVE_POLL_MS, liveCandidates, pollLive, useLive } from './data/liveFeed';
+import { withLive } from './core/inplay';
 import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, tickMinutes } from './data/sync';
 import { useI18n } from './i18n';
 import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
@@ -115,7 +117,37 @@ export default function App() {
   }, [upkeep]);
 
   // ---------- data ----------
-  const { list: fixtures } = useFixtures(now);
+  const { list: stored } = useFixtures(now);
+  // live matches: score, minute and in-play prices, read from this browser every 15 seconds
+  const liveMap = useLive((s) => s.map);
+  const fixtures = useMemo(
+    () => (profile === 'live' ? stored.map((fx) => withLive(fx, liveMap[fx.id], Date.now())) : stored),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stored, liveMap, profile, now],
+  );
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
+  // poll at once when a match kicks off (or the list loads), then every 15 seconds
+  const liveKey = profile === 'live' ? liveCandidates(stored, now).map((f) => f.id).join(',') : '';
+  useEffect(() => {
+    if (profile !== 'live') return;
+    const run = () => {
+      if (document.visibilityState !== 'visible') return;
+      const list = liveCandidates(storedRef.current, Date.now());
+      if (!list.length) {
+        if (Object.keys(useLive.getState().map).length) useLive.getState().set({});
+        return;
+      }
+      void pollLive(list).then((ended) => ended && settleOpen('live', Date.now()));
+    };
+    run();
+    const i = setInterval(run, LIVE_POLL_MS);
+    document.addEventListener('visibilitychange', run);
+    return () => {
+      clearInterval(i);
+      document.removeEventListener('visibilitychange', run);
+    };
+  }, [profile, liveKey]);
   const bets = useBets(profile) ?? [];
   const ledger = useLedger(profile) ?? [];
   const balance = useBalance(profile) ?? 0;

@@ -2,7 +2,8 @@
 // the app covers. Web pages may read it (CORS), and it refreshes within seconds, so the app uses
 // it to settle score-based selections right after the final whistle. It has no line-ups, so
 // goalscorer, corner and card selections still wait for the robot's match details.
-import type { Fixture, LeagueCode } from '../core/types';
+import { parseMinute } from '../core/inplay';
+import type { Fixture, LeagueCode, LiveInfo, TimelineEvent } from '../core/types';
 import { nameSim } from './espn';
 
 export const BBC_SCORES = 'https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures';
@@ -24,6 +25,10 @@ export interface BbcEvent {
   status: 'scheduled' | 'live' | 'finished' | 'postponed' | 'other';
   /** Regular-time score; only for matches that ended after 90 minutes (not extra time or penalties). */
   score?: { home: number; away: number };
+  /** While the match is on: minute, score and red cards (without the time it was read). */
+  live?: Omit<LiveInfo, 'at'>;
+  /** Goals and red cards with their minutes. */
+  timeline: TimelineEvent[];
 }
 
 /** Request URL for one league between two UTC days (yyyy-mm-dd, inclusive). */
@@ -50,13 +55,45 @@ export function parseBbc(json: any): BbcEvent[] {
           away = e?.away?.fullName;
         if (!e?.id || !Number.isFinite(kickoff) || !home || !away) continue;
         const label = String(e?.periodLabel?.value ?? '');
+        // goals and red cards by minute, from the players' actions listed under each team
+        const timeline: TimelineEvent[] = [];
+        let pending = false;
+        const reds = { home: 0, away: 0 };
+        for (const side of ['home', 'away'] as const)
+          for (const a of e?.[side]?.actions ?? []) {
+            if (a?.actionType === 'goal-unconfirmed') pending = true;
+            for (const x of a?.actions ?? []) {
+              const m = parseMinute(String(x?.timeLabel?.value ?? ''))?.minute;
+              const type = String(x?.type ?? '');
+              if (a?.actionType === 'goal' && m !== undefined) timeline.push({ m, k: 'g' });
+              if (a?.actionType === 'card' && /red|two yellow/i.test(type)) {
+                reds[side]++;
+                if (m !== undefined) timeline.push({ m, k: 'r' });
+              }
+            }
+          }
+        timeline.sort((x, y) => x.m - y.m);
         const ev: BbcEvent = {
+          timeline,
           id: String(e.id),
           kickoff,
           home,
           away,
           status: e.status === 'PreEvent' ? 'scheduled' : e.status === 'MidEvent' ? 'live' : e.status === 'Postponed' ? 'postponed' : e.status === 'PostEvent' ? 'finished' : 'other',
         };
+        if (ev.status === 'live') {
+          const h = int(e.home?.scoreUnconfirmed ?? e.home?.score),
+            a = int(e.away?.scoreUnconfirmed ?? e.away?.score);
+          const min = parseMinute(label);
+          const unconfirmed = int(e.home?.score) !== undefined && (int(e.home?.score) !== h || int(e.away?.score) !== a);
+          ev.live = {
+            minute: min?.minute ?? 0,
+            ...(min?.halfTime ? { halfTime: true } : {}),
+            ...(!min || pending || unconfirmed || h === undefined || a === undefined ? { suspended: true } : {}),
+            score: { home: h ?? 0, away: a ?? 0 },
+            reds,
+          };
+        }
         if (ev.status === 'finished') {
           // only a plain full-time result: no extra time or penalties, and a confirmed score
           const h = int(e.home?.runningScores?.fulltime),

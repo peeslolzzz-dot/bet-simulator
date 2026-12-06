@@ -1,6 +1,7 @@
 import { isPlayerKey, parsePropKey } from './props';
 // Turns slip items into priced bet legs, and checks them against the rules and daily limits.
 import { priceBuilder, type BuilderError } from './builder';
+import { inplayMatrix, inplayOpen } from './inplay';
 import { canPush, distribution, marketOf } from './markets';
 import { scoreMatrix } from './model';
 import type { BetLeg, BetSel, Fixture } from './types';
@@ -18,7 +19,7 @@ export interface SlipItemLike {
   seen: Record<string, number>;
 }
 
-export type LegError = 'unavailable' | 'started' | BuilderError;
+export type LegError = 'unavailable' | 'started' | 'suspended' | 'inplayBuilder' | BuilderError;
 
 export interface LegCalc {
   leg?: BetLeg;
@@ -32,7 +33,7 @@ function expFactorFor(key: string, odds: number, fair: number, fx: Fixture): num
   if (canPush(key) && fx.model) {
     // E(odds) = A·odds + B, where B is the money returned by pushes / half results.
     // A is scaled so that E(fair odds) = 1, keeping the expectation anchored to the market.
-    const d = distribution(key, scoreMatrix(fx.model));
+    const d = distribution(key, fx.live ? inplayMatrix(fx.model, fx.live) : scoreMatrix(fx.model));
     const B = d.P + d.HW / 2 + d.HL / 2;
     return (1 - B) * fair * odds + B;
   }
@@ -42,7 +43,12 @@ function expFactorFor(key: string, odds: number, fair: number, fx: Fixture): num
 export function buildLeg(item: SlipItemLike, fx: Fixture | undefined, now: number): LegCalc {
   const current: Record<string, number> = {};
   if (!fx) return { error: 'unavailable', current, changed: false };
-  if (fx.status !== 'scheduled' || fx.kickoff - CLOSE_BEFORE_MS <= now) return { error: 'started', current, changed: false };
+  const live = fx.live;
+  if (live) {
+    // in play: open while the live prices are
+    if (!inplayOpen(live, now)) return { error: 'suspended', current, changed: false };
+    if (item.keys.length > 1) return { error: 'inplayBuilder', current, changed: false };
+  } else if (fx.status !== 'scheduled' || fx.kickoff - CLOSE_BEFORE_MS <= now) return { error: 'started', current, changed: false };
   const sels: BetSel[] = [];
   for (const key of item.keys) {
     const s = fx.selections.find((x) => x.key === key);
@@ -57,6 +63,7 @@ export function buildLeg(item: SlipItemLike, fx: Fixture | undefined, now: numbe
     home: fx.home.name,
     away: fx.away.name,
     kickoff: fx.kickoff,
+    ...(live ? { inplay: { minute: live.minute, goals: live.score.home + live.score.away, reds: live.reds.home + live.reds.away, score: { ...live.score } } } : {}),
   };
   if (item.keys.length > 1) {
     const p = priceBuilder(item.keys, fx);

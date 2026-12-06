@@ -8,6 +8,9 @@
 //  - Bet Builder: every selection must win; the whole builder is void if the match is void.
 //  - Goalscorer, corner and card markets settle on match stats (see props.ts). A player who does
 //    not take part makes his selection void; in a Bet Builder that voids the whole builder.
+//  - In-play predictions are void if a goal or red card came at or within a minute after the
+//    minute they were placed in but was not yet in the live data then (inplay.ts).
+import { INPLAY_SAFETY_MINUTES } from './inplay';
 import { evaluate, factorOf, isScoreKey } from './markets';
 import { evaluateProp } from './props';
 import type { Bet, BetLeg, BetOutcome, Fixture, LegResult } from './types';
@@ -20,6 +23,11 @@ export const STATS_TIMEOUT_MS = 8 * 24 * H;
 /** Time after kick-off when a match is expected to be over (used to decide when to look for results). */
 export const MATCH_DURATION_MS = 115 * 60_000;
 
+/** Without the minutes of goals and red cards, an in-play prediction waits this long (from kick-off)... */
+export const INPLAY_TIMELINE_WAIT_MS = 6 * H;
+/** ...and is void after this when goals came after it (they may have come right at the moment it was placed). */
+export const INPLAY_TIMELINE_MAX_MS = 48 * H;
+
 export const money = (x: number) => Math.round(x * 100) / 100;
 
 export function resolveLeg(leg: BetLeg, fx: Fixture | undefined, now: number): { result: LegResult; factor: number } | null {
@@ -28,6 +36,19 @@ export function resolveLeg(leg: BetLeg, fx: Fixture | undefined, now: number): {
   if (fx) {
     if (fx.status === 'finished' && fx.score) {
       const { home: h, away: a } = fx.score;
+      if (leg.inplay) {
+        // needs the minutes of the goals and red cards; a list that misses goals is not enough
+        const tl = fx.timeline;
+        if (tl && tl.filter((e) => e.k === 'g').length === h + a) {
+          const upto = leg.inplay.minute + INPLAY_SAFETY_MINUTES + 1e-9;
+          const goals = tl.filter((e) => e.k === 'g' && e.m <= upto).length,
+            reds = tl.filter((e) => e.k === 'r' && e.m <= upto).length;
+          if (goals > leg.inplay.goals || reds > leg.inplay.reds) return voidRes;
+        } else if (h + a === leg.inplay.goals) {
+          // no goal after the prediction; wait a while for the minutes of any red card
+          if (now - leg.kickoff < INPLAY_TIMELINE_WAIT_MS) return null;
+        } else return now - leg.kickoff > INPLAY_TIMELINE_MAX_MS ? voidRes : null;
+      }
       const res = leg.sels.map((s) => (isScoreKey(s.key) ? evaluate(s.key, h, a) : evaluateProp(s.key, fx.stats)));
       if (leg.builder) {
         // a known loss settles at once; otherwise wait for every selection

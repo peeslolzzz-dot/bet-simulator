@@ -44,9 +44,14 @@ export function BetCard({ bet, lookup, now }: { bet: Bet; lookup?: Map<string, F
                     <span className="num font-semibold text-ink">
                       {l.score.home}–{l.score.away}
                     </span>
+                  ) : fx?.live ? (
+                    <span className="num font-semibold text-win">
+                      {fx.live.halfTime ? t('live.ht') : f.minute(fx.live.minute)} · {fx.live.score.home}–{fx.live.score.away}
+                    </span>
                   ) : (
                     <span className="num">{live ? t('active.waiting') : f.dateTime(l.kickoff)}</span>
                   )}
+                  {l.inplay && <span className="num">· {t('live.at', { minute: f.minute(l.inplay.minute), score: `${l.inplay.score.home}–${l.inplay.score.away}` })}</span>}
                   {l.result && l.result !== 'W' && l.result !== 'L' && <span>· {t(resultKey(l.result))}</span>}
                 </div>
               </div>

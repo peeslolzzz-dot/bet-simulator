@@ -87,6 +87,27 @@ export interface Fixture {
   h2h?: { date: number; home: string; away: string; hg: number; ag: number }[];
   round?: string;
   ref?: Record<string, string | number>;
+  /** While the match is on: the live state the in-play prices come from (never stored). */
+  live?: LiveInfo;
+  /** Goals and red cards by match minute (45.02 = 45+2), to check in-play predictions. */
+  timeline?: TimelineEvent[];
+}
+
+export interface LiveInfo {
+  /** When the live state was read. */
+  at: number;
+  /** Match minute (45.02 = 45+2); 45 at half-time. */
+  minute: number;
+  /** Half-time, a goal under review, or no minute known: prices are suspended. */
+  halfTime?: boolean;
+  suspended?: boolean;
+  score: { home: number; away: number };
+  reds: { home: number; away: number };
+}
+
+export interface TimelineEvent {
+  m: number;
+  k: 'g' | 'r';
 }
 
 /** Outcome of one selection at a final score. */
@@ -122,6 +143,8 @@ export interface BetLeg {
   settledAt?: number;
   /** Last odds seen before kick-off (for closing-line comparison). */
   closeOdds?: number;
+  /** Placed while the match was on: the minute, total goals and red cards at that moment. */
+  inplay?: { minute: number; goals: number; reds: number; score: { home: number; away: number } };
 }
 
 export type BetOutcome = 'won' | 'lost' | 'void';

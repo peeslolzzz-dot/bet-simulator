@@ -169,7 +169,7 @@ async function storeFixtures(list: Fixture[]) {
       const old = await db.fixtures.get(f.id);
       await db.fixtures.put(
         old && old.status === 'finished' && f.status !== 'finished'
-          ? { ...f, status: old.status, score: old.score, stats: f.stats ?? old.stats }
+          ? { ...f, status: old.status, score: old.score, stats: f.stats ?? old.stats, timeline: f.timeline ?? old.timeline }
           : { ...f, selections: f.selections.length || f.status !== 'scheduled' ? f.selections : (old?.selections ?? []) },
       );
       // list the same match once: the published copy wins when it has players (Fantasy Premier

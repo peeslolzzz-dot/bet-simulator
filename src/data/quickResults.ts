@@ -6,6 +6,7 @@
 import type { Fixture, LeagueCode } from '../core/types';
 import { bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
 import { db } from './db';
+import { storeFinal } from './liveFeed';
 
 const MIN = 60_000;
 const D = 24 * 60 * MIN;
@@ -51,8 +52,7 @@ export async function quickResults(now: number, force = false): Promise<number> 
         const cur = await db.fixtures.get(f.id);
         if (!cur || cur.status === 'finished') continue;
         if (e.status === 'finished' && e.score) {
-          await db.fixtures.put({ ...cur, status: 'finished', score: e.score, updatedAt: now, ref: { ...cur.ref, bbc: e.id } });
-          found++;
+          if (await storeFinal(f.id, e, now)) found++;
         } else if (e.status === 'postponed' && cur.status !== 'postponed') {
           await db.fixtures.put({ ...cur, status: 'postponed', updatedAt: now, ref: { ...cur.ref, bbc: e.id } });
         }

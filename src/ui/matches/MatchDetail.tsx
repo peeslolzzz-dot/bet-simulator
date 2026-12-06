@@ -34,7 +34,7 @@ export function MatchDetail({ fx, now }: { fx: Fixture; now: number }) {
 
 function Markets({ fx }: { fx: Fixture }) {
   const { t, f, lang } = useI18n();
-  const builderOn = useSlip((s) => s.builderOn.includes(fx.id));
+  const builderOn = useSlip((s) => s.builderOn.includes(fx.id)) && !fx.live;
   const toggleBuilder = useSlip((s) => s.toggleBuilder);
   const item = useSlip((s) => s.items.find((i) => i.fixtureId === fx.id));
   const by = (prefix: string) => fx.selections.filter((s) => s.key.startsWith(prefix)).sort((a, b) => sortKeyValue(a.key) - sortKeyValue(b.key));
@@ -49,15 +49,19 @@ function Markets({ fx }: { fx: Fixture }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel2 px-3 py-2.5">
-        <Toggle checked={builderOn} onChange={(v) => toggleBuilder(fx.id, v)} label={t('detail.builder')} />
-        {builderPrice?.ok && (
-          <span className="text-sm text-muted">
-            {t('detail.builderOdds')} <span className="display num ml-1 text-base font-semibold text-chalk">{f.odds(builderPrice.odds)}</span>
-          </span>
-        )}
-        {builderOn && <p className="w-full text-xs text-muted">{t('detail.builderHint')}</p>}
-      </div>
+      {fx.live ? (
+        <p className="rounded-xl border border-win/30 bg-win/8 px-3 py-2.5 text-xs text-muted">{t('live.note')}</p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel2 px-3 py-2.5">
+          <Toggle checked={builderOn} onChange={(v) => toggleBuilder(fx.id, v)} label={t('detail.builder')} />
+          {builderPrice?.ok && (
+            <span className="text-sm text-muted">
+              {t('detail.builderOdds')} <span className="display num ml-1 text-base font-semibold text-chalk">{f.odds(builderPrice.odds)}</span>
+            </span>
+          )}
+          {builderOn && <p className="w-full text-xs text-muted">{t('detail.builderHint')}</p>}
+        </div>
+      )}
 
       <MarketBlock title={t('market.1X2')}>
         <div className="grid grid-cols-3 gap-2">

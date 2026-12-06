@@ -35,6 +35,12 @@ export function makeFmt(lang: Lang) {
     kr: (x: number) => (Number.isInteger(Math.round(x * 100) / 100) ? n0.format(x) : n2.format(x)) + ' kr',
     krSigned: (x: number) => (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + (Number.isInteger(Math.round(Math.abs(x) * 100) / 100) ? n0.format(Math.abs(x)) : n2.format(Math.abs(x))) + ' kr',
     odds: (x: number) => n2.format(x),
+    /** Match minute: 67 → "67'", 45.02 → "45+2'". */
+    minute: (m: number) => {
+      const base = Math.floor(m + 1e-9),
+        extra = Math.round((m - base) * 100);
+      return extra ? `${base}+${extra}'` : `${base}'`;
+    },
     pct: (x: number) => p1.format(x),
     pct0: (x: number) => p0.format(x),
     pctSigned: (x: number) => (x > 0.0005 ? '+' : '') + p1.format(x),

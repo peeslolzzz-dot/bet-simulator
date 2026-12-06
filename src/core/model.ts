@@ -6,7 +6,7 @@ import type { ModelParams } from './types';
 export const MAX_GOALS = 10;
 export type ScoreMatrix = number[][]; // m[h][a]
 
-function poissonPmf(lambda: number, max: number): number[] {
+export function poissonPmf(lambda: number, max: number): number[] {
   const out: number[] = new Array(max + 1);
   let p = Math.exp(-lambda);
   out[0] = p;

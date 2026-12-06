@@ -3,7 +3,7 @@
 // status, the score, every goal and card with the player, line-ups with substitutions, and
 // corners. That settles goalscorer, card and corner selections minutes after the final whistle,
 // for every league the app covers, and gives the player history for goalscorer and card prices.
-import type { FixtureStatus, LeagueCode } from '../core/types';
+import type { FixtureStatus, LeagueCode, TimelineEvent } from '../core/types';
 
 export const LS_BASE = 'https://prod-public-api.livescore.com/v1/api/app';
 
@@ -125,6 +125,8 @@ export interface LsDetails {
   /** 0 = home, 1 = away, for every player who played. */
   side: Record<string, 0 | 1>;
   names: Record<string, string>;
+  /** Goals and red cards in the 90 minutes, by minute (45.02 = 45+2). */
+  timeline: TimelineEvent[];
 }
 
 const pid = (x: unknown) => `ls:${x}`;
@@ -148,6 +150,7 @@ function flatten(list: any[]): any[] {
   return out;
 }
 const order = (x: any) => (int(x?.Min) ?? 0) * 100 + (int(x?.MinEx) ?? 0);
+const minuteOf = (x: any) => (int(x?.Min) ?? 0) + Math.min(int(x?.MinEx) ?? 0, 30) / 100;
 
 /**
  * Details from the incidents, line-ups and statistics answers. Returns null without a usable
@@ -198,6 +201,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
   const goals: Record<string, number> = {};
   const booked = new Set<string>();
   const cards = { home: 0, away: 0 };
+  const timeline: TimelineEvent[] = [];
   let hg = 0,
     ag = 0,
     first: string | null | undefined = null,
@@ -219,6 +223,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
       }
       if (to === 0) hg++;
       else ag++;
+      timeline.push({ m: minuteOf(x), k: 'g' });
       if (it === OWN_GOAL) {
         if (x.ID) add(pid(x.ID), (1 - to) as 0 | 1, fullName(x));
         continue;
@@ -236,6 +241,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
       if (s === 0) cards.home++;
       else cards.away++;
       if (x.ID) booked.add(pid(x.ID));
+      if (it === SECOND_YELLOW || it === RED) timeline.push({ m: minuteOf(x), k: 'r' });
     }
   }
   const stat: any[] = Array.isArray(statJson?.Stat) ? statJson.Stat : [];
@@ -253,5 +259,6 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
     booked: [...booked],
     side,
     names,
+    timeline,
   };
 }

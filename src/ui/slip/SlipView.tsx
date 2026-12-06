@@ -2,7 +2,9 @@ import { AlertTriangle, Layers, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { LEAGUE } from '../../core/leagues';
 import { buildLeg, combine, MAX_ACCA_LEGS, MAX_ACCA_ODDS, MIN_STAKE, parseProb, parseStake, round2 } from '../../core/slipcalc';
-import type { Bet, Fixture } from '../../core/types';
+import type { Bet, BetLeg, Fixture } from '../../core/types';
+import { INPLAY_ACCEPT_DELAY_MS } from '../../core/inplay';
+import { liveFixture, pollLive, useLive } from '../../data/liveFeed';
 import { checkLimits, placeBets, todayUsage, type DayUsage } from '../../data/sync';
 import { playerName, selLabel, useI18n } from '../../i18n';
 import { nowFor, useSettings } from '../../state/settings';
@@ -19,6 +21,7 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
   const push = useToasts((s) => s.push);
   const [usage, setUsage] = useState<DayUsage>({ bets: 0, stake: 0, minutes: 0 });
   const [busy, setBusy] = useState(false);
+  const [accepting, setAccepting] = useState(false);
 
   useEffect(() => {
     todayUsage(mode, now).then(setUsage);
@@ -67,8 +70,35 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
     if (block || anyError || anyChanged || busy) return;
     setBusy(true);
     try {
+      let final = drafts;
+      const live = calcs.filter((x) => x.c.leg?.inplay);
+      if (live.length) {
+        // in play: wait a few seconds, read the live score again, and accept only if nothing
+        // happened (no goal, no red card, prices still open)
+        setAccepting(true);
+        const t0 = Date.now();
+        await new Promise((r) => setTimeout(r, INPLAY_ACCEPT_DELAY_MS));
+        const base = live.map((x) => lookup.get(x.item.fixtureId)).filter((x): x is Fixture => !!x);
+        await pollLive(base);
+        if (base.some((fx) => (useLive.getState().map[fx.id]?.at ?? 0) < t0)) await pollLive(base);
+        const fresh = new Map<string, BetLeg>();
+        for (const x of live) {
+          const fx = lookup.get(x.item.fixtureId);
+          const c = fx ? buildLeg(x.item, liveFixture(fx), Date.now()) : null;
+          const a = x.c.leg!.inplay!,
+            b = c?.leg?.inplay;
+          if (!c?.leg || !b || b.goals !== a.goals || b.reds !== a.reds || b.score.home !== a.score.home || b.score.away !== a.score.away) {
+            push(t('live.moved'), 'err');
+            return;
+          }
+          // the price shown is kept; the later minute is recorded (the void check starts from it)
+          fresh.set(x.item.fixtureId, { ...x.c.leg!, inplay: b });
+        }
+        const swap = (l: BetLeg) => fresh.get(l.fixtureId) ?? l;
+        final = drafts.map((d) => ({ ...d, legs: d.legs.map(swap) }));
+      }
       const s = useSettings.getState();
-      const r = await placeBets(mode, Math.max(now, nowFor(s.mode, s.demoOffset)), drafts);
+      const r = await placeBets(mode, Math.max(now, nowFor(s.mode, s.demoOffset)), final);
       if (r === 'balance') push(t('err.balance'), 'err');
       else {
         push(drafts.length > 1 ? t('slip.placedN', { n: drafts.length }) : t('slip.placed'));
@@ -77,6 +107,7 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
       }
     } finally {
       setBusy(false);
+      setAccepting(false);
     }
   };
 
@@ -123,7 +154,13 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
                       {home} – {away}
                     </span>
                   </div>
-                  {fx && <div className="num text-xs text-faint">{f.dateTime(fx.kickoff)}</div>}
+                  {fx?.live ? (
+                    <div className="num text-xs font-semibold text-win">
+                      {t('live.badge')} {fx.live.halfTime ? t('live.ht') : f.minute(fx.live.minute)} · {fx.live.score.home}–{fx.live.score.away}
+                    </div>
+                  ) : (
+                    fx && <div className="num text-xs text-faint">{f.dateTime(fx.kickoff)}</div>
+                  )}
                 </div>
                 <button onClick={() => slip.removeItem(item.fixtureId)} className="-m-1 rounded p-1 text-faint hover:text-ink" aria-label={t('common.remove')}>
                   <X size={16} />
@@ -204,7 +241,7 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
 
       {block && drafts.length > 0 && <p className="text-sm text-loss">{block}</p>}
       <Button variant="primary" className="w-full" disabled={!!block || anyError || anyChanged || busy} onClick={place}>
-        {drafts.length > 1 ? t('slip.placeN', { n: drafts.length }) : t('slip.place')}
+        {accepting ? t('live.accepting') : drafts.length > 1 ? t('slip.placeN', { n: drafts.length }) : t('slip.place')}
       </Button>
     </div>
   );
