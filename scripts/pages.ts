@@ -51,5 +51,5 @@ const all = [
   ...pages.sort((a, b) => a.path.localeCompare(b.path)),
 ];
 writeFileSync(join(dist, 'sitemap.xml'), sitemap(site, all));
-writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /data/\n\nSitemap: ${site.origin}/sitemap.xml\n`);
+writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${site.origin}/sitemap.xml\n`);
 console.log(`${list.length} match pages written, ${pages.length} in the archive`);
