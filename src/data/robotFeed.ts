@@ -21,7 +21,7 @@ export async function refreshFromRobot(now: number): Promise<{ fixtures: number;
   } catch {
     throw new ApiError('network', 'Could not load the match data. Check your internet connection.');
   }
-  if (res.status === 404) throw new ApiError('other', 'No match data published yet. The data robot runs on GitHub every hour.');
+  if (res.status === 404) throw new ApiError('other', 'No match data published yet. The data robot on GitHub publishes it within the hour.');
   if (!res.ok) throw new ApiError('other', `Could not load the match data (HTTP ${res.status}).`);
   let data: LiveData;
   try {

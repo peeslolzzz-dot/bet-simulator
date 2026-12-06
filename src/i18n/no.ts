@@ -238,7 +238,7 @@ export const no: Dict = {
   'settings.live': 'Live-data',
   'settings.liveDesc': 'Ekte kommende kamper, resultater og spillerstatistikk, hentet automatisk.',
   'settings.robot': 'Automatisk',
-  'settings.robotDesc': 'Anbefalt. En robot på GitHub henter ekte kamper, bookmakerpriser, resultater, cornere, kort og Premier League-målscorere fra gratis, åpne kilder flere ganger om dagen og publiserer dem sammen med denne siden. Ingenting å sette opp.',
+  'settings.robotDesc': 'Anbefalt. En robot på GitHub henter ekte kamper, bookmakerpriser, målscorere, cornere og kort fra gratis, åpne kilder og publiserer dem sammen med denne siden; mens kamper pågår sjekker den med noen minutters mellomrom, og appen henter også sluttresultatet selv rett etter sluttfløyta. Ingenting å sette opp.',
   'settings.robotSources': 'Kilder: {list}',
   'settings.robotSetup': 'Valgfritt: bookmakerpriser for Champions League',
   'settings.robotStep1': 'Lag en gratis konto på the-odds-api.com (gratisplanen Starter). Nøkkelen sendes til deg på e-post.',

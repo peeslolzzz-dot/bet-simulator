@@ -52,25 +52,27 @@ For **real matches**, use **Settings → Data source → Live data**. The defaul
 
 ### Automatic: the GitHub data robot (recommended, nothing to set up)
 
-A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file.
+A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file. While matches are on or just over, the hourly run keeps the robot going every few minutes for about 50 minutes and publishes whenever results change.
 
 All sources below are free and need no key or account:
 
 | Source | What it gives |
 |---|---|
 | [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for the recent form of Champions League teams. |
+| [LiveScore](https://www.livescore.com/) (the public data behind its site) | Status and score of every match in all six leagues minutes after the final whistle, every goal and card with the player, line-ups with substitutions, and corners. The robot also keeps 75 days of this as the player history for goalscorer and card prices outside the Premier League. It refuses other web pages, so only the robot reads it. |
+| [BBC Sport](https://www.bbc.com/sport/football/scores-fixtures) scores | Final scores for all six leagues within seconds. Web pages may read it, so **the app itself** asks for the final score of any match you have a prediction on as soon as it should be over. |
 | [Fantasy Premier League](https://fantasy.premierleague.com/) | Every Premier League player with goals, expected goals, minutes and injury news; per match: scorers, cards and who played; all Premier League fixtures and fast results. |
 | ESPN's public match feed | Fixtures, results, goalscorers with goal times, corners, cards and line-ups for all six leagues. It refuses GitHub's servers (HTTP 403), so the app reads it **from your browser** while the site is open, if your browser is allowed to (Settings → *Extra: match feed in this browser*). |
 
 What that means for the markets:
 
 - **Match result, total goals, handicap, BTTS:** real bookmaker prices (median across bookmakers, with the house edge added) for this week's matches; later matches are priced from team ratings fitted to recent results and expected goals.
-- **Corners and cards:** calculated from each team's recent averages for the Premier League, La Liga, Serie A and Bundesliga (where the same free data also settles them). Champions League and Eliteserien corners and cards come from the ESPN feed when your browser can read it.
-- **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals (expected goals and goals per 90 minutes, recent minutes, injury news). Premier League for everyone; other leagues, and *first goalscorer*, when your browser can read the ESPN feed.
-- **Player cards** (Premier League): from each player's yellow and red cards per 90 minutes, recent minutes and injury news.
+- **Corners and cards:** calculated from each team's recent averages (football-data.co.uk, or LiveScore's history for the Champions League and Eliteserien).
+- **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals. Premier League: expected goals and goals per 90 minutes, recent minutes and injury news (Fantasy Premier League). Other leagues: goals and appearances in the last 75 days (LiveScore), including *first goalscorer*.
+- **Player cards:** from each player's cards per appearance (Premier League per 90 minutes, with injury news).
 - **Double chance, team goals, correct score:** from the goals model fitted to the bookmaker prices.
 - **League tables, form and head-to-head:** from the same results data.
-- **Settlement:** Premier League results, scorers and cards within hours (Fantasy Premier League); other results and corners from football-data.co.uk, usually within 1–3 days. Goalscorer, corner and card selections wait up to 8 days for their statistics before they are made void.
+- **Settlement right after the match:** match result, goals, handicap, both-teams-to-score and correct-score selections settle as soon as the app sees the final score (BBC Sport, asked by your browser every minute while you wait, also when you come back to the app). Goalscorer, card and corner selections settle when the robot has the match details (LiveScore, usually 5–15 minutes after the whistle). football-data.co.uk and Fantasy Premier League are the backups; goalscorer, corner and card selections wait up to 8 days for their statistics before they are made void.
 - The robot keeps its memory (past results, statistics) in `data/robot-state.json` on the `gh-pages` branch.
 - If a source stops answering, the app keeps the last data and Settings shows the problem. These are public files and pages, not official APIs, so a format change can need a code update.
 
@@ -121,7 +123,7 @@ npm test
 
 ## Deploy to GitHub Pages
 
-The workflow in `.github/workflows/deploy.yml` runs the tests, builds the app, runs the data robot and publishes everything to the `gh-pages` branch. It runs on every push to `main`, every hour, and on demand. GitHub Pages serves that branch.
+The workflow in `.github/workflows/deploy.yml` runs the tests, builds the app, runs the data robot and publishes everything to the `gh-pages` branch. It runs on every push to `main`, every hour (repeating every few minutes while matches are on), and on demand. GitHub Pages serves that branch.
 
 If the site does not appear, check **Settings → Pages**: the source should be **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`.
 
@@ -130,7 +132,7 @@ If the site does not appear, check **Settings → Pages**: the source should be 
 ```
 src/core/      odds model (Dixon–Coles), markets, Bet Builder pricing, settlement, bankroll, stats (unit-tested)
 src/data/      demo generator, robot feed, API-Football and The Odds API clients, storage, background services
-src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, ESPN), team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
+src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, LiveScore, BBC Sport scores, ESPN), team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
 src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
 src/state/     settings and slip stores

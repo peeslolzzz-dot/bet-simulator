@@ -596,7 +596,7 @@ export async function runRobot(opts: {
     const today = Date.parse(new Date(now).toISOString().slice(0, 10));
     if (now - (ls.days[lsDay(today - D)] ?? 0) > 3 * H) days.add(today - D); // late results of yesterday
     let back = ls.back ?? today - D;
-    for (let i = 0; i < 3 && back > today - HIST_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
+    for (let i = 0; i < 6 && back > today - HIST_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
     ls.back = back;
     for (const d0 of [...days].sort((a, b) => b - a).slice(0, 12)) {
       const events = parseLsDay(await json(lsDayUrl(d0)));
@@ -626,7 +626,7 @@ export async function runRobot(opts: {
 
     // 3. Details of finished matches, newest first
     const todo = Object.entries(ls.queue).sort((a, b) => b[1].t - a[1].t);
-    for (const [id, q] of todo.slice(0, 30)) {
+    for (const [id, q] of todo.slice(0, 45)) {
       const [inc, lu, sta] = [await json(lsUrl('incidents', id)), await json(lsUrl('lineups', id)), await json(lsUrl('statistics', id))];
       details++;
       const det = parseLsDetails(inc, lu, sta);

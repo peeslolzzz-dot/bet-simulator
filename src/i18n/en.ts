@@ -236,7 +236,7 @@ export const en = {
   'settings.live': 'Live data',
   'settings.liveDesc': 'Real upcoming matches, results and player statistics, collected automatically.',
   'settings.robot': 'Automatic',
-  'settings.robotDesc': 'Recommended. A robot on GitHub collects real matches, bookmaker prices, results, corners, cards and Premier League goalscorers from free open sources several times a day and publishes them with this site. Nothing to set up.',
+  'settings.robotDesc': 'Recommended. A robot on GitHub collects real matches, bookmaker prices, goalscorers, corners and cards from free open sources and publishes them with this site; while matches are on it checks every few minutes, and this app also fetches final scores itself right after the whistle. Nothing to set up.',
   'settings.robotSources': 'Sources: {list}',
   'settings.robotSetup': 'Optional: Champions League bookmaker prices',
   'settings.robotStep1': 'Create a free account at the-odds-api.com (the free Starter plan). The key is sent to you by email.',
