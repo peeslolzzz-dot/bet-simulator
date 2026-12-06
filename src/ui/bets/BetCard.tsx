@@ -1,16 +1,50 @@
-import { Check, Clock, Minus, X } from 'lucide-react';
+import { Check, Clock, Minus, Share2, X } from 'lucide-react';
+import { useState } from 'react';
 import { LEAGUE } from '../../core/leagues';
 import { legLabelResult } from '../../core/settle';
 import { betCategory } from '../../core/stats';
 import type { Bet, Fixture, LegResult } from '../../core/types';
 import { legLabel, useI18n } from '../../i18n';
-import { Badge, cx } from '../kit';
+import { Badge, cx, useToasts } from '../kit';
+import { legColor, shareSlip } from './shareSlip';
 
 export function BetCard({ bet, lookup, now }: { bet: Bet; lookup?: Map<string, Fixture>; now: number }) {
   const { t, f, lang } = useI18n();
   const cat = betCategory(bet);
   const settled = bet.status === 'settled';
   const p = (bet.ret ?? 0) - bet.stake;
+  const push = useToasts((s) => s.push);
+  const [sharing, setSharing] = useState(false);
+  const share = async () => {
+    setSharing(true);
+    const site = /localhost|127\.0\.0\.1/.test(location.hostname) ? 'playpitchwise.com' : location.host;
+    try {
+      const r = await shareSlip(
+        bet,
+        {
+          title: settled ? t(bet.outcome === 'won' ? 'share.won' : bet.outcome === 'lost' ? 'share.lost' : 'share.void') : cat === 'acca' ? t('share.acca', { n: bet.legs.length }) : t('share.open'),
+          legs: bet.legs.map((l) => ({
+            label: legLabel(t, l, lang),
+            match: `${l.home} – ${l.away}`,
+            odds: f.odds(l.odds),
+            result: !l.result ? undefined : l.result === 'W' || l.result === 'HW' ? 'W' : l.result === 'L' || l.result === 'HL' ? 'L' : 'V',
+            color: legColor(l.league),
+            score: l.score ? `${l.score.home}–${l.score.away}` : undefined,
+          })),
+          stake: [t('common.stake'), f.kr(bet.stake)],
+          odds: [t('common.odds'), f.odds(bet.odds)],
+          ret: settled ? [t('common.return'), f.kr(bet.ret ?? 0)] : [t('share.potential'), f.kr(Math.round(bet.stake * bet.odds * 100) / 100)],
+          outcome: bet.outcome,
+          footer: t('share.footer'),
+          site,
+        },
+        `${t('share.caption')} https://${site}`,
+      );
+      if (r === 'downloaded') push(t('share.saved'));
+    } finally {
+      setSharing(false);
+    }
+  };
   return (
     <article className="rounded-2xl border border-line bg-panel">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
@@ -20,11 +54,21 @@ export function BetCard({ bet, lookup, now }: { bet: Bet; lookup?: Map<string, F
           </Badge>
           <span className="num text-xs text-faint">{t('active.placed', { time: f.dateTime(bet.placedAt) })}</span>
         </div>
-        {settled ? (
-          <Badge tone={bet.outcome === 'won' ? 'win' : bet.outcome === 'lost' ? 'loss' : 'muted'}>
-            {bet.outcome === 'won' ? t('history.won') : bet.outcome === 'lost' ? t('history.lost') : t('history.void')}
-          </Badge>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {settled ? (
+            <Badge tone={bet.outcome === 'won' ? 'win' : bet.outcome === 'lost' ? 'loss' : 'muted'}>
+              {bet.outcome === 'won' ? t('history.won') : bet.outcome === 'lost' ? t('history.lost') : t('history.void')}
+            </Badge>
+          ) : null}
+          <button
+            onClick={share}
+            disabled={sharing}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted hover:border-line2 hover:text-ink disabled:opacity-50"
+          >
+            <Share2 size={13} />
+            {t('share.button')}
+          </button>
+        </div>
       </header>
       <ul className="divide-y divide-line">
         {bet.legs.map((l, i) => {
