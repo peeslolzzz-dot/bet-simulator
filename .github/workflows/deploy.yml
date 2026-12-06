@@ -1,9 +1,10 @@
 name: Deploy to GitHub Pages
 
-# Builds the app, runs the data robot (matches, results and player stats from ESPN's public
-# feed; optional bookmaker prices from The Odds API) and
-# publishes everything to the gh-pages branch, which GitHub Pages serves.
-# Runs on every push to main, every 3 hours, and on demand (Actions → Run workflow).
+# Builds the app, runs the data robot (src/robot: free sources, optional bookmaker prices from
+# The Odds API) and publishes everything to the gh-pages branch, which GitHub Pages serves.
+# Runs on every push to main, every hour, and on demand (Actions → Run workflow). While matches
+# are on or just over, the hourly run keeps the robot going every few minutes for about 50
+# minutes, publishing whenever results change, so predictions settle soon after the whistle.
 on:
   push:
     branches: [main]
@@ -14,10 +15,12 @@ on:
 permissions:
   contents: write
 
-# never run two at once (both would publish); queue instead of cancelling a running robot
+# never run two at once (both would publish). A push or a manual run replaces a running
+# matchday loop (it runs the robot itself; the next hourly run starts the loop again);
+# a scheduled run waits for the one before it.
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   deploy:
@@ -40,15 +43,44 @@ jobs:
               git show "FETCH_HEAD:data/$f" > "$RUNNER_TEMP/prev/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/prev/$f"
             done
           fi
-      - name: Run the data robot
+      - name: Run the data robot and publish (again every few minutes while matches are on)
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-        run: npx vite-node scripts/robot.ts "$RUNNER_TEMP/prev" dist/data
-      - name: Publish to gh-pages
+          LOOP_INFO: ${{ runner.temp }}/loop.json
+          LOOP_MINUTES: ${{ github.event_name == 'schedule' && '50' || '0' }}
         run: |
-          cd dist
-          touch .nojekyll
-          git init -q -b gh-pages
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Publish ${GITHUB_SHA::7} ($GITHUB_EVENT_NAME)"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          prev="$RUNNER_TEMP/prev"
+          deadline=$((SECONDS + LOOP_MINUTES * 60))
+          last=-100000
+          publish() {
+            ( cd dist
+              rm -rf .git
+              touch .nojekyll
+              git init -q -b gh-pages
+              git add -A
+              git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Publish ${GITHUB_SHA::7} ($GITHUB_EVENT_NAME)"
+              git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages )
+            last=$SECONDS
+          }
+          dirty=1
+          while :; do
+            npx vite-node scripts/robot.ts "$prev" dist/data
+            [ "$(node -p "require(process.env.LOOP_INFO).changed")" -gt 0 ] && dirty=1
+            busy=$(node -p "require(process.env.LOOP_INFO).busy")
+            # publish new results at most every 5 minutes (GitHub Pages allows about 10 updates an
+            # hour), and everything else (prices) every half hour
+            if { [ $dirty = 1 ] && [ $((SECONDS - last)) -ge 300 ]; } || [ $((SECONDS - last)) -ge 1800 ]; then
+              publish
+              dirty=0
+              echo "Published"
+            fi
+            cp dist/data/live.json dist/data/robot-state.json "$prev/"
+            if [ "$busy" != true ] || [ $((SECONDS + 180)) -ge $deadline ]; then break; fi
+            sleep 150
+          done
+          if [ $dirty = 1 ]; then
+            wait=$((300 - (SECONDS - last)))
+            [ $wait -gt 0 ] && sleep $wait
+            publish
+            echo "Published"
+          fi

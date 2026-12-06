@@ -1,13 +1,16 @@
-// The data robot. It runs on GitHub's servers every few hours (see .github/workflows/deploy.yml)
-// and publishes data/live.json next to the app. The app reads that file, so nothing has to be
-// set up in the browser.
+// The data robot. It runs on GitHub's servers (see .github/workflows/deploy.yml) and publishes
+// data/live.json next to the app. The app reads that file, so nothing has to be set up in the
+// browser. The same code also runs inside the browser on ESPN's feed (src/data/browserFeed.ts).
 //
 // Sources
 //  - ESPN's public match feed (no key): fixtures, results, goalscorers, corners, cards and who
-//    played, for the six leagues, plus results from a few other leagues to rate Champions League
-//    opponents.
-//  - The Odds API (optional, free key as a GitHub secret): real bookmaker prices for match result
-//    and total goals. Without it, those are priced from team ratings.
+//    played. It refuses GitHub's servers, so on GitHub the free open sources below are used.
+//  - football-data.co.uk and Fantasy Premier League (open.ts): fixtures, bookmaker prices,
+//    results, corners, cards, Premier League players.
+//  - LiveScore (livescore.ts): results minutes after the final whistle, goalscorers, cards,
+//    line-ups and corners for all six leagues, and the player history for goalscorer and card
+//    prices outside the Premier League.
+//  - The Odds API (optional, free key as a GitHub secret): Champions League bookmaker prices.
 // Goalscorer, corner and card markets are always priced by the app's own models (props.ts).
 import { LEAGUES, RATING_ONLY_ESPN } from '../core/leagues';
 import { extraSelections, isScoreKey, modelSelections } from '../core/markets';
@@ -17,6 +20,8 @@ import type { Fixture, LeagueCode, Player, Selection } from '../core/types';
 import { applyOaScore, parseOaEvent } from '../data/oddsParse';
 import { nameSim, parseEvent, parseSummary, type EspnEvent } from './espn';
 import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMatch, type HttpGet, type OpenData, type OpenState } from './open';
+import { findBbcEvent } from './bbc';
+import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsScoreboard, type LsEvent } from './livescore';
 import { expectedGoals, fitRatings } from './ratings';
 
 export const DATA_VERSION = 2;
@@ -45,7 +50,7 @@ export interface HistMatch {
   st?: {
     c?: [number, number]; // corners home, away
     k?: [number, number]; // cards home, away
-    p: [string, 0 | 1, number][]; // players who played: id, 0 = home / 1 = away, goals
+    p: [string, 0 | 1, number, (0 | 1)?][]; // players who played: id, 0 = home / 1 = away, goals, booked (when known)
   };
 }
 
@@ -59,8 +64,27 @@ export interface RobotState {
   names: Record<string, string>;
   /** Which way of asking the feed for a date range works (index into SB_MODES). */
   sbMode?: number;
+  /** LiveScore: matches waiting for their details, and how far back the history goes. */
+  ls?: LsState;
   /** Data from the free open sources (football-data.co.uk). */
   open?: OpenState;
+}
+
+export interface LsQueued {
+  lg: LeagueCode;
+  t: number;
+  hid: string;
+  aid: string;
+  hg: number;
+  ag: number;
+  tries?: number;
+}
+export interface LsState {
+  /** Day lists (yyyymmdd) and when they were last read. */
+  days: Record<string, number>;
+  /** The next past day to read for the player history (going back in time). */
+  back?: number;
+  queue: Record<string, LsQueued>;
 }
 
 export interface RobotStatus {
@@ -190,28 +214,40 @@ function teamMatches(st: RobotState, team: string, now: number): HistMatch[] {
 }
 
 /** Players likely to play, with their share of the team's goals when they play. */
-export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: number): Player[] {
+export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: number, minMatches = 1): Player[] {
   const ms = teamMatches(st, team, now).filter((m) => m.st?.p.length);
-  if (!ms.length) return [];
+  if (ms.length < minMatches) return [];
   const recent = new Set<string>();
   for (const m of ms.slice(0, 3)) for (const [id, s] of m.st!.p) if ((s === 0 ? m.h : m.a) === team) recent.add(id);
-  const agg = new Map<string, { g: number; G: number }>();
+  const agg = new Map<string, { g: number; G: number; n: number; b: number; bn: number }>();
   for (const m of ms) {
     const teamGoals = m.h === team ? m.hg : m.ag;
-    for (const [id, s, g] of m.st!.p) {
+    for (const [id, s, g, b] of m.st!.p) {
       if ((s === 0 ? m.h : m.a) !== team) continue;
-      const a = agg.get(id) ?? { g: 0, G: 0 };
+      const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0 };
       a.g += g;
       a.G += teamGoals;
+      a.n++;
+      if (b !== undefined) {
+        a.b += b;
+        a.bn++;
+      }
       agg.set(id, a);
     }
   }
   return [...agg.entries()]
     .filter(([id]) => recent.has(id) && st.names[id])
-    .map(([id, a]) => ({ id, name: st.names[id], team: side, share: r4((a.g + 0.2) / (a.G + 4)) }))
-    .filter((p) => p.share >= 0.03)
+    .map(([id, a]) => ({
+      id,
+      name: st.names[id],
+      team: side,
+      share: r4((a.g + 0.2) / (a.G + 4)),
+      // cards per appearance, pulled towards a typical 0.15 while there are few matches
+      ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
+    }))
+    .filter((p) => p.share >= 0.03 || (p.card ?? 0) >= 0.12)
     .sort((x, y) => y.share - x.share)
-    .slice(0, 10);
+    .slice(0, 16);
 }
 
 function teamRates(st: RobotState, team: string, now: number) {
@@ -496,6 +532,151 @@ export async function runRobot(opts: {
   }
 
   if (open) mergeOpen(open);
+  if (standalone && opts.http) {
+    try {
+      await liveScore(opts.http);
+      sources.add('LiveScore');
+    } catch (e: any) {
+      log(`LiveScore: ${e?.message ?? e}`);
+    }
+  }
+
+  /**
+   * LiveScore: link fixtures to its matches, mark results minutes after the final whistle, load
+   * goalscorers, cards, line-ups and corners of finished matches (for settlement and for the
+   * player history behind goalscorer and card prices).
+   */
+  async function liveScore(http: HttpGet) {
+    const ls: LsState = { days: { ...(st.ls?.days ?? {}) }, back: st.ls?.back, queue: { ...(st.ls?.queue ?? {}) } };
+    st.ls = ls;
+    const json = async (url: string) => JSON.parse(await http(url));
+    const HIST_DAYS = 75;
+    let lists = 0,
+      boards = 0,
+      details = 0,
+      results = 0,
+      linked = 0;
+
+    const open = (f: Fixture) => f.status === 'scheduled' || f.status === 'live' || f.status === 'postponed';
+    const finish = (f: Fixture, score: { home: number; away: number }) => {
+      if (f.status === 'finished') return;
+      fixtures.set(f.id, { ...f, status: 'finished', score, updatedAt: now });
+      results++;
+    };
+    const queue = (e: LsEvent) => {
+      if (!e.score || st.matches[`ls:${e.id}`]?.st || now - e.kickoff > HIST_DAYS * D) return;
+      ls.queue[e.id] ??= { lg: e.league, t: e.kickoff, hid: e.hid, aid: e.aid, hg: e.score.home, ag: e.score.away };
+    };
+    const apply = (e: LsEvent) => {
+      const f = [...fixtures.values()].find((x) => x.ref?.ls === e.id);
+      if (!f) return;
+      if (e.status === 'finished' && e.score && open(f)) finish(f, e.score);
+      else if ((e.status === 'postponed' || e.status === 'cancelled' || e.status === 'abandoned') && (f.status === 'scheduled' || f.status === 'live'))
+        fixtures.set(f.id, { ...f, status: e.status, selections: [], updatedAt: now });
+    };
+    const link = (events: LsEvent[]) => {
+      for (const f of fixtures.values()) {
+        if (f.ref?.ls || Math.abs(f.kickoff - now) > 9 * D) continue;
+        const e = findBbcEvent(f, events.filter((x) => x.league === f.league));
+        if (!e) continue;
+        fixtures.set(f.id, { ...f, ref: { ...f.ref, ls: e.id, lsH: e.hid, lsA: e.aid } });
+        linked++;
+      }
+    };
+
+    // 1. Day lists: days with fixtures not yet linked (every 6 hours; today every hour), and the
+    //    past days for the player history (a few per run until 75 days are covered)
+    const days = new Set<number>();
+    for (const f of fixtures.values()) {
+      if (f.ref?.ls || f.kickoff < now - 2 * D || f.kickoff > now + 8 * D) continue;
+      const d0 = Date.parse(new Date(f.kickoff).toISOString().slice(0, 10));
+      const every = Math.abs(f.kickoff - now) < D ? H : 6 * H;
+      if (now - (ls.days[lsDay(d0)] ?? 0) > every) days.add(d0);
+    }
+    const today = Date.parse(new Date(now).toISOString().slice(0, 10));
+    if (now - (ls.days[lsDay(today - D)] ?? 0) > 3 * H) days.add(today - D); // late results of yesterday
+    let back = ls.back ?? today - D;
+    for (let i = 0; i < 3 && back > today - HIST_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
+    ls.back = back;
+    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 12)) {
+      const events = parseLsDay(await json(lsDayUrl(d0)));
+      ls.days[lsDay(d0)] = now;
+      lists++;
+      link(events);
+      for (const e of events) {
+        apply(e);
+        if (e.status === 'finished') queue(e);
+      }
+    }
+    for (const k of Object.keys(ls.days)) if (Date.parse(`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6)}`) < today - (HIST_DAYS + 5) * D) delete ls.days[k];
+
+    // 2. Matches that should be over: ask their scoreboards (small) until the result is in
+    const over = [...fixtures.values()].filter((f) => f.ref?.ls && open(f) && now > f.kickoff + 100 * 60_000 && now < f.kickoff + 4 * D);
+    for (const f of over.slice(0, 40)) {
+      const e = parseLsScoreboard(await json(lsUrl('scoreboard', String(f.ref!.ls))), f.league);
+      boards++;
+      if (!e) continue;
+      apply(e);
+      if (e.status === 'finished') queue(e);
+    }
+    // finished matches whose statistics are still missing
+    for (const f of fixtures.values())
+      if (f.ref?.ls && f.status === 'finished' && f.score && !f.stats?.played?.some((p) => p.startsWith('ls:')) && now - f.kickoff < 8 * D && !st.matches[`ls:${f.ref.ls}`]?.st)
+        ls.queue[String(f.ref.ls)] ??= { lg: f.league, t: f.kickoff, hid: String(f.ref.lsH ?? ''), aid: String(f.ref.lsA ?? ''), hg: f.score.home, ag: f.score.away };
+
+    // 3. Details of finished matches, newest first
+    const todo = Object.entries(ls.queue).sort((a, b) => b[1].t - a[1].t);
+    for (const [id, q] of todo.slice(0, 30)) {
+      const [inc, lu, sta] = [await json(lsUrl('incidents', id)), await json(lsUrl('lineups', id)), await json(lsUrl('statistics', id))];
+      details++;
+      const det = parseLsDetails(inc, lu, sta);
+      if (!det) {
+        q.tries = (q.tries ?? 0) + 1;
+        if (q.tries >= 6) delete ls.queue[id];
+        continue;
+      }
+      // player goals only when the goal list adds up to the score
+      const ok = det.score.home === q.hg && det.score.away === q.ag;
+      if (!ok) log(`LiveScore ${id}: goal list ${det.score.home}-${det.score.away} differs from the result ${q.hg}-${q.ag}`);
+      for (const [pid, name] of Object.entries(det.names)) if (name) st.names[pid] = name;
+      st.matches[`ls:${id}`] = {
+        lg: 'ls',
+        t: q.t,
+        h: `lst:${q.hid}`,
+        a: `lst:${q.aid}`,
+        hg: q.hg,
+        ag: q.ag,
+        st: {
+          ...(det.corners ? { c: [det.corners.home, det.corners.away] as [number, number] } : {}),
+          k: [det.cards.home, det.cards.away],
+          p: ok ? det.played.map((p) => [p, det.side[p] ?? 0, det.goals[p] ?? 0, det.booked.includes(p) ? 1 : 0] as [string, 0 | 1, number, 0 | 1]) : [],
+        },
+      };
+      delete ls.queue[id];
+      const f = [...fixtures.values()].find((x) => x.ref?.ls === id);
+      if (!f) continue;
+      if (open(f)) finish(f, { home: q.hg, away: q.ag });
+      const cur = fixtures.get(f.id)!;
+      const s0 = cur.stats ?? {};
+      fixtures.set(f.id, {
+        ...cur,
+        stats: {
+          ...s0,
+          ...(det.corners ? { corners: det.corners } : {}),
+          cards: det.cards,
+          ...(ok
+            ? {
+                goals: { ...(s0.goals ?? {}), ...det.goals },
+                played: [...new Set([...(s0.played ?? []), ...det.played])],
+                booked: [...new Set([...(s0.booked ?? []), ...det.booked])],
+                ...(det.first !== undefined ? { first: det.first } : {}),
+              }
+            : {}),
+        },
+      });
+    }
+    log(`LiveScore: ${lists} day lists, ${linked} fixtures linked, ${boards} scoreboards, ${details} match details, ${results} new results; ${Object.keys(ls.queue).length} matches waiting`);
+  }
 
   /** Fixtures, prices, results, stats and players from the free open sources. */
   function mergeOpen(o: OpenData) {
@@ -812,12 +993,22 @@ export async function runRobot(opts: {
       fdA = f.ref?.fdA ? String(f.ref.fdA) : undefined;
     const fplTeams = f.league === 'EPL' && fdH && fdA ? open?.fpl?.teams : undefined;
     const fromFpl = !!fplTeams?.get(fdH!)?.length && !!fplTeams?.get(fdA!)?.length;
-    const players: Player[] = fromFpl
-      ? [...fplTeams!.get(fdH!)!.map((p) => ({ ...p, team: 'H' as const })), ...fplTeams!.get(fdA!)!.map((p) => ({ ...p, team: 'A' as const }))]
-      : [...teamPlayers(st, f.home.id, 'H', now), ...teamPlayers(st, f.away.id, 'A', now)];
+    // LiveScore team ids (its match history: players, corners, cards)
+    const lsH = f.ref?.lsH ? `lst:${f.ref.lsH}` : undefined,
+      lsA = f.ref?.lsA ? `lst:${f.ref.lsA}` : undefined;
+    let players: Player[] = [];
+    if (fromFpl) players = [...fplTeams!.get(fdH!)!.map((p) => ({ ...p, team: 'H' as const })), ...fplTeams!.get(fdA!)!.map((p) => ({ ...p, team: 'A' as const }))];
+    else {
+      const own = [teamPlayers(st, f.home.id, 'H', now), teamPlayers(st, f.away.id, 'A', now)];
+      const fromLs = lsH && lsA ? [teamPlayers(st, lsH, 'H', now, 4), teamPlayers(st, lsA, 'A', now, 4)] : [[], []];
+      // both teams from one source, or none
+      players = own[0].length && own[1].length ? [...own[0], ...own[1]] : fromLs[0].length && fromLs[1].length ? [...fromLs[0], ...fromLs[1]] : [];
+    }
     let props = propModel(st, f.home.id, f.away.id, now);
-    // from the free results data only where it can also settle them (not the Champions League)
+    // corners and cards: football-data.co.uk's longer history where it also settles them, else
+    // LiveScore's (which settles them for every league, the Champions League included)
     if (!props?.corners && !props?.cards && fdH && fdA && f.ref?.fdDiv) props = propModel(fdStats, `fd:${fdH}`, `fd:${fdA}`, now);
+    if (!props?.corners && !props?.cards && lsH && lsA) props = propModel(st, lsH, lsA, now);
     const next: Fixture = { ...f, model, margin: f.margin ?? MODEL_MARGIN, players, props };
     // the free player data has no goal times, so no first-goalscorer market for those players
     const propSels = propSelections(next).filter((s) => !(fromFpl && s.key.startsWith('SC:FIRST:')));

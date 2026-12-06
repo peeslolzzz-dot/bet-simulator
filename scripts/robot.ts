@@ -89,5 +89,19 @@ console.log(
   `Wrote ${data.fixtures.length} fixtures (${upcoming.length} upcoming, ${upcoming.filter((f) => f.selections.length).length} priced); ` +
     `feed requests: ${espnCalls}, open data downloads: ${httpCalls}; history: ${Object.keys(state.matches).length} matches, ${Object.keys(state.names).length} players`,
 );
+// for the workflow's matchday loop: is a match on or just over, and did results change?
+const loopInfo = process.env.LOOP_INFO;
+if (loopInfo) {
+  const now = data.generatedAt;
+  const before = new Map<string, string>(((readJson('live.json')?.fixtures ?? []) as typeof data.fixtures).map((f) => [f.id, JSON.stringify([f.status, f.score, f.stats])]));
+  const changed = data.fixtures.filter((f) => f.status !== 'scheduled' && before.get(f.id) !== JSON.stringify([f.status, f.score, f.stats])).length;
+  const busy = data.fixtures.some(
+    (f) =>
+      (f.kickoff > now - 3 * 3600_000 && f.kickoff < now + 10 * 60_000 && (f.status === 'scheduled' || f.status === 'live')) ||
+      (f.status === 'finished' && f.kickoff > now - 3 * 3600_000 && !f.stats?.played?.length),
+  );
+  writeFileSync(loopInfo, JSON.stringify({ busy, changed }));
+  console.log(`Matchday loop: ${busy ? 'matches on or just over' : 'nothing on'}, ${changed} matches changed`);
+}
 if (data.status.error) console.log(`::warning::Data robot: ${data.status.error}`);
 if (data.status.oddsError) console.log(`::warning::Data robot (odds): ${data.status.oddsError}`);

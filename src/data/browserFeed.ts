@@ -172,12 +172,13 @@ async function storeFixtures(list: Fixture[]) {
           ? { ...f, status: old.status, score: old.score, stats: f.stats ?? old.stats }
           : { ...f, selections: f.selections.length || f.status !== 'scheduled' ? f.selections : (old?.selections ?? []) },
       );
-      // list the same match once: the published copy wins when it has Fantasy Premier League
-      // players (injury news, card markets); otherwise this browser's copy (first goalscorer)
+      // list the same match once: the published copy wins when it has players (Fantasy Premier
+      // League with injury news, or LiveScore's history; settled by the robot within minutes);
+      // otherwise this browser's copy
       const twin = f.ref?.twin;
       if (typeof twin === 'string') {
         const t = await db.fixtures.get(twin);
-        if (t?.players?.some((p) => p.id.startsWith('fpl:'))) {
+        if (t?.players?.length) {
           const me = await db.fixtures.get(f.id);
           if (me && me.ref?.hiddenBy !== twin) await db.fixtures.put({ ...me, ref: { ...me.ref, hiddenBy: twin } });
           if (t.ref?.hiddenBy) {

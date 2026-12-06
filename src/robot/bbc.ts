@@ -75,8 +75,8 @@ export function parseBbc(json: any): BbcEvent[] {
  * The event that is this fixture: both team names must match and the kick-off be within 6 hours.
  * Returns undefined when nothing matches or two events match equally well.
  */
-export function findBbcEvent(f: Pick<Fixture, 'kickoff' | 'home' | 'away'>, events: BbcEvent[]): BbcEvent | undefined {
-  let best: BbcEvent | undefined,
+export function findBbcEvent<E extends { id: string; kickoff: number; home: string; away: string }>(f: Pick<Fixture, 'kickoff' | 'home' | 'away'>, events: E[]): E | undefined {
+  let best: E | undefined,
     bestScore = 0,
     tie = false;
   for (const e of events) {
