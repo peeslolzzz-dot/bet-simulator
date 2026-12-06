@@ -221,7 +221,7 @@ function demoPlayers(team: string, side: 'H' | 'A', season: number): Player[] {
     do name = `${FIRST[Math.floor(r() * FIRST.length)]}. ${LAST[Math.floor(r() * LAST.length)]}`;
     while (used.has(name));
     used.add(name);
-    return { id: `${slug(team)}-${season}-${i}`, name, team: side, share: Math.round(share * (0.85 + r() * 0.3) * 1000) / 1000 };
+    return { id: `${slug(team)}-${season}-${i}`, name, team: side, share: Math.round(share * (0.85 + r() * 0.3) * 1000) / 1000, card: Math.round((0.08 + r() * 0.2) * 1000) / 1000 };
   });
 }
 
@@ -256,9 +256,11 @@ function simulateStats(raw: RawFixture, score: { home: number; away: number }, p
     order.push(id);
     if (id) goals[id] = (goals[id] ?? 0) + 1;
   }
+  const booked = players.filter((p) => played.includes(p.id) && r() < 1 - Math.exp(-(p.card ?? 0))).map((p) => p.id);
   return {
     goals,
     played,
+    booked,
     first: order.find((x) => x !== null) ?? null,
     corners: { home: poisSample(props.corners!.h, r()), away: poisSample(props.corners!.a, r()) },
     cards: { home: poisSample(props.cards!.h, r()), away: poisSample(props.cards!.a, r()) },

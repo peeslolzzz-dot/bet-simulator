@@ -1,3 +1,4 @@
+import { isPropKey } from '../../core/props';
 import { useEffect, useMemo, useState } from 'react';
 import { priceBuilder, builderSupports } from '../../core/builder';
 import { LEAGUE } from '../../core/leagues';
@@ -142,6 +143,7 @@ function Markets({ fx }: { fx: Fixture }) {
       )}
 
       <Scorers fx={fx} dis={dis} />
+      <PlayerCards fx={fx} dis={dis} />
 
       <CorrectScore fx={fx} dis={dis} />
 
@@ -168,7 +170,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {fx.selections.some((s) => s.key.startsWith('SC:') || s.key.startsWith('COR:') || s.key.startsWith('CRD:')) && (
+      {fx.selections.some((s) => isPropKey(s.key)) && (
         <p className="text-xs text-muted">{t('detail.propsNote')}</p>
       )}
       {fx.selections.some((s) => s.src === 'model') && (
@@ -195,6 +197,46 @@ function LinePairs({ fx, prefix, dis }: { fx: Fixture; prefix: 'COR' | 'CRD'; di
         }),
       )}
     </div>
+  );
+}
+
+/** Player to be booked: one list per team, most likely first. */
+function PlayerCards({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
+  const { t } = useI18n();
+  const [all, setAll] = useState(false);
+  const rows = (fx.players ?? []).map((p) => ({ p, sel: fx.selections.find((s) => s.key === `PC:${p.id}`) })).filter((x) => x.sel);
+  if (!rows.length) return null;
+  const team = (side: 'H' | 'A') => rows.filter((x) => x.p.team === side).sort((a, b) => a.sel!.odds - b.sel!.odds);
+  return (
+    <MarketBlock title={t('market.PC')}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {(['H', 'A'] as const).map((side) =>
+          team(side).length ? (
+            <div key={side}>
+              <div className="mb-1 truncate text-[11px] font-semibold text-faint">{side === 'H' ? fx.home.name : fx.away.name}</div>
+              <div className="space-y-1.5">
+                {team(side)
+                  .slice(0, all ? undefined : 4)
+                  .map(({ p, sel }) => (
+                    <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_minmax(56px,72px)] items-center gap-2">
+                      <span className="truncate text-sm">{p.name}</span>
+                      <OddsButton fx={fx} sel={sel} label={t('sel.pc', { name: p.name })} disabled={sel && dis(sel.key)} bare />
+                    </div>
+                  ))}
+              </div>
+            </div>
+          ) : null,
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-faint">{t('detail.pcNote')}</p>
+        {(team('H').length > 4 || team('A').length > 4) && (
+          <button onClick={() => setAll(!all)} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+            {all ? t('sc.showFewer') : t('sc.showAll', { n: rows.length })}
+          </button>
+        )}
+      </div>
+    </MarketBlock>
   );
 }
 

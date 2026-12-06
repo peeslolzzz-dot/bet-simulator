@@ -168,6 +168,11 @@ describe('robot with only the free sources', () => {
     expect(sel('SC:ANY:fpl:4')).toBeUndefined(); // goalkeeper
     expect(fx.selections.some((s) => s.key.startsWith('SC:FIRST:'))).toBe(false); // no goal times
     expect(sel('SC:ANY:fpl:1')!.odds).toBeLessThan(sel('SC:ANY:fpl:2')!.odds);
+    // player cards for regulars, never the injured; a keeper without cards is too unlikely to offer
+    expect(sel('PC:fpl:12')).toBeDefined();
+    expect(sel('PC:fpl:1')).toBeDefined();
+    expect(sel('PC:fpl:3')).toBeUndefined();
+    expect(sel('PC:fpl:4')).toBeUndefined();
     // a later fixture only FPL knows about, priced from ratings
     const later = data.fixtures.find((f) => f.home.name === 'Tottenham Hotspur' && f.away.name === 'Manchester City')!;
     expect(later.selections.find((s) => s.key === '1X2:H')?.src).toBe('model');
@@ -189,6 +194,9 @@ describe('robot with only the free sources', () => {
     expect(evaluateProp('SC:ANY:fpl:2', fx.stats)).toBe('L');
     expect(evaluateProp('SC:ANY:fpl:12', fx.stats)).toBe('V'); // did not play
     expect(evaluateProp('COR:10.5:O', fx.stats)).toBe('W');
+    expect(evaluateProp('PC:fpl:2', fx.stats)).toBe('W');
+    expect(evaluateProp('PC:fpl:1', fx.stats)).toBe('L');
+    expect(evaluateProp('PC:fpl:12', fx.stats)).toBe('V'); // booked list says so, but he did not play
   });
 });
 

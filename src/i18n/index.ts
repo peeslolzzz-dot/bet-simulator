@@ -77,6 +77,8 @@ export function selLabel(t: T, key: string, home: string, away: string, lang: La
       return `${k.team === 'H' ? home : away} ${k.side === 'O' ? t('sel.over').toLowerCase() : t('sel.under').toLowerCase()} ${dec(k.line!)} ${t('sel.goals')}`;
     case 'SC':
       return t(`sel.sc${k.side}` as any, { name: player ?? '?' });
+    case 'PC':
+      return t('sel.pc', { name: player ?? '?' });
     case 'COR':
     case 'CRD': {
       if (k.line === undefined) return `${t('sel.mostCorners')}: ${k.side === 'H' ? home : k.side === 'A' ? away : t('sel.equal')}`;
@@ -88,7 +90,7 @@ export function selLabel(t: T, key: string, home: string, away: string, lang: La
 
 /** Player name for a goalscorer key, from the fixture. */
 export function playerName(fx: { players?: { id: string; name: string }[] } | undefined, key: string): string | undefined {
-  if (!key.startsWith('SC:')) return undefined;
+  if (!key.startsWith('SC:') && !key.startsWith('PC:')) return undefined;
   const id = parseKey(key).player;
   return fx?.players?.find((p) => p.id === id)?.name;
 }

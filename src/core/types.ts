@@ -2,7 +2,7 @@
 
 export type Profile = 'demo' | 'live';
 export type LeagueCode = 'EPL' | 'UCL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'ELITE';
-export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'SC' | 'COR' | 'CRD';
+export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'SC' | 'PC' | 'COR' | 'CRD';
 export type DataSource = 'demo' | 'apifootball' | 'oddsapi' | 'espn' | 'fd';
 
 export type FixtureStatus =
@@ -40,6 +40,8 @@ export interface Player {
   team: 'H' | 'A';
   /** Share of the team's goals this player scores when he plays (0..1). */
   share: number;
+  /** Expected cards (yellow or red) per appearance, when known. */
+  card?: number;
 }
 
 /** Expected corners and cards per team, used to price those markets. */
@@ -58,6 +60,8 @@ export interface MatchStats {
   first?: string | null;
   /** Ids of players who took part (started or came on). */
   played?: string[];
+  /** Ids of players shown a yellow or red card. */
+  booked?: string[];
 }
 
 export interface Fixture {

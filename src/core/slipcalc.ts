@@ -1,3 +1,4 @@
+import { isPlayerKey, parsePropKey } from './props';
 // Turns slip items into priced bet legs, and checks them against the rules and daily limits.
 import { priceBuilder, type BuilderError } from './builder';
 import { canPush, distribution, marketOf } from './markets';
@@ -47,7 +48,7 @@ export function buildLeg(item: SlipItemLike, fx: Fixture | undefined, now: numbe
     const s = fx.selections.find((x) => x.key === key);
     if (!s) return { error: 'unavailable', current, changed: false };
     current[key] = s.odds;
-    const name = key.startsWith('SC:') ? fx.players?.find((p) => p.id === key.slice(key.indexOf(':', 3) + 1))?.name : undefined;
+    const name = isPlayerKey(key) ? fx.players?.find((p) => p.id === parsePropKey(key).player)?.name : undefined;
     sels.push({ key, market: marketOf(key), odds: s.odds, fair: s.fair, src: s.src, ...(name ? { name } : {}) });
   }
   const base = {

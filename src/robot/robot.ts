@@ -522,7 +522,7 @@ export async function runRobot(opts: {
         next.stats = {
           ...next.stats,
           ...(x.cards ? { cards: x.cards } : {}),
-          ...(x.played?.length ? { goals: x.goals ?? {}, played: x.played } : {}),
+          ...(x.played?.length ? { goals: x.goals ?? {}, played: x.played, booked: x.booked ?? [] } : {}),
         };
       } else if (x.started && f.status === 'scheduled') next = { ...next, status: 'live', updatedAt: now };
       fixtures.set(f.id, next);

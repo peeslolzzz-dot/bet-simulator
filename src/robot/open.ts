@@ -402,6 +402,8 @@ export interface FplPlayer {
   id: string; // "fpl:<element id>"
   name: string;
   share: number;
+  /** Expected cards per appearance. */
+  card: number;
 }
 
 export interface FplFixture {
@@ -414,6 +416,7 @@ export interface FplFixture {
   score?: { home: number; away: number };
   goals?: Record<string, number>;
   played?: string[];
+  booked?: string[];
   cards?: { home: number; away: number };
 }
 
@@ -424,6 +427,7 @@ export interface FplData {
 }
 
 const POS_PRIOR: Record<number, number> = { 1: 0, 2: 0.045, 3: 0.13, 4: 0.33 }; // goals per 90
+const CARD_PRIOR: Record<number, number> = { 1: 0.04, 2: 0.17, 3: 0.19, 4: 0.12 }; // cards per 90
 const PRIOR_GAMES = 6;
 
 /**
@@ -477,6 +481,7 @@ export function parseFpl(boot: any, fixtures: any[], lives: any[], fdNames: Iter
       out.goals = goals;
       const count = (id: string, side: string) => (stat(id)?.[side] ?? []).reduce((s: number, x: any) => s + (Number(x.value) || 0), 0);
       out.cards = { home: count('yellow_cards', 'h') + count('red_cards', 'h'), away: count('yellow_cards', 'a') + count('red_cards', 'a') };
+      out.booked = [...new Set(['yellow_cards', 'red_cards'].flatMap((id) => ['h', 'a'].flatMap((side) => (stat(id)?.[side] ?? []).map((x: any) => `fpl:${x.element}`))))];
       const m = mins.get(out.id);
       if (m) out.played = [...m.entries()].filter(([el, v]) => v > 0 && (elTeam.get(el) === f.team_h || elTeam.get(el) === f.team_a)).map(([el]) => `fpl:${el}`);
     }
@@ -497,7 +502,7 @@ export function parseFpl(boot: any, fixtures: any[], lives: any[], fdNames: Iter
   const teams = new Map<string, FplPlayer[]>();
   for (const e of boot?.elements ?? []) {
     const pos = Number(e.element_type);
-    if (!POS_PRIOR[pos]) continue;
+    if (!(pos in POS_PRIOR)) continue;
     if (['i', 's', 'u', 'n'].includes(e.status)) continue;
     if (e.chance_of_playing_next_round != null && Number(e.chance_of_playing_next_round) < 75) continue;
     const r = recent.get(Number(e.id));
@@ -510,14 +515,17 @@ export function parseFpl(boot: any, fixtures: any[], lives: any[], fdNames: Iter
     const team = tg.get(Number(e.team));
     const teamPerGame = ((team?.g ?? 0) + 1.35 * 3) / ((team?.n ?? 0) + 3);
     const share = Math.min(0.6, perApp / teamPerGame);
-    if (share < 0.02) continue;
+    const avgMin = Math.min(90, r.min / r.apps);
+    if (avgMin < 15) continue; // rarely more than a few minutes
+    const cards = (Number(e.yellow_cards) || 0) + (Number(e.red_cards) || 0);
+    const card = ((cards + CARD_PRIOR[pos] * PRIOR_GAMES) / (minutes / 90 + PRIOR_GAMES)) * (avgMin / 90);
     const name = teamName.get(Number(e.team));
     if (!name) continue;
     const list = teams.get(name) ?? [];
-    list.push({ id: `fpl:${e.id}`, name: String(e.web_name || `${e.first_name} ${e.second_name}`), share: Math.round(share * 1e4) / 1e4 });
+    list.push({ id: `fpl:${e.id}`, name: String(e.web_name || `${e.first_name} ${e.second_name}`), share: Math.round(share * 1e4) / 1e4, card: Math.round(card * 1e4) / 1e4 });
     teams.set(name, list);
   }
-  for (const [k, list] of teams) teams.set(k, list.sort((x, y) => y.share - x.share).slice(0, 16));
+  for (const [k, list] of teams) teams.set(k, list.sort((x, y) => y.share - x.share).slice(0, 20));
   void now;
   return { teams, fixtures: fx };
 }

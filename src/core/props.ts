@@ -5,6 +5,7 @@
 //   SC:2:<player>    2 or more goals           SC:3:<player>      hat-trick (3 or more)
 //   COR:<line>:O|U   total corners             COR:MOST:H|D|A     most corners (D = equal)
 //   CRD:<line>:O|U   total cards (yellow and red cards shown, each counts 1)
+//   PC:<player>      player to be shown a card (yellow or red)
 //
 // Pricing: a player's goals are modelled as each of his team's goals being scored by him with
 // probability `share` (the team's goals come from the score model), so singles and Bet Builder
@@ -21,7 +22,7 @@ export type ScKind = 'ANY' | 'FIRST' | '2' | '3';
 export const SC_KINDS: ScKind[] = ['ANY', 'FIRST', '2', '3'];
 
 /** Margin per market family (at least the house edge). */
-export const PROP_MARGIN = { SC: 0.12, COR: 0.08, CRD: 0.08 } as const;
+export const PROP_MARGIN = { SC: 0.12, PC: 0.12, COR: 0.08, CRD: 0.08 } as const;
 export const CORNER_LINES = [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5];
 export const CARD_LINES = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
 /** Maximum odds offered on a goalscorer selection. */
@@ -31,11 +32,14 @@ export const keySC = (kind: ScKind, player: string) => `SC:${kind}:${player}`;
 export const keyCOR = (line: number, side: 'O' | 'U') => `COR:${line}:${side}`;
 export const keyCorMost = (side: 'H' | 'D' | 'A') => `COR:MOST:${side}`;
 export const keyCRD = (line: number, side: 'O' | 'U') => `CRD:${line}:${side}`;
+export const keyPC = (player: string) => `PC:${player}`;
 
-export const isPropKey = (key: string) => key.startsWith('SC:') || key.startsWith('COR:') || key.startsWith('CRD:');
+export const isPropKey = (key: string) => /^(SC|PC|COR|CRD):/.test(key);
+/** Selection keys about one player (goalscorer, card). */
+export const isPlayerKey = (key: string) => key.startsWith('SC:') || key.startsWith('PC:');
 
 export interface PropKey {
-  market: 'SC' | 'COR' | 'CRD';
+  market: 'SC' | 'PC' | 'COR' | 'CRD';
   side: string; // SC: kind; COR/CRD: O|U, or H|D|A for most corners
   line?: number;
   player?: string;
@@ -49,6 +53,7 @@ export function parsePropKey(key: string): PropKey {
     const j = rest.indexOf(':');
     return { market, side: rest.slice(0, j), player: rest.slice(j + 1) };
   }
+  if (market === 'PC') return { market, side: 'Y', player: rest };
   const [a, b] = rest.split(':');
   if (market === 'COR' && a === 'MOST') return { market, side: b };
   return { market, side: b, line: Number(a) };
@@ -118,6 +123,10 @@ export function propProbGiven(key: string, fx: Fixture, h: number, a: number): n
     if (k.side === 'FIRST') return h + a > 0 ? (g / (h + a)) * pl.share : 0;
     return binomTail(g, pl.share, k.side === 'ANY' ? 1 : Number(k.side));
   }
+  if (k.market === 'PC') {
+    const pl = playerOf(fx, k.player);
+    return pl?.card ? 1 - Math.exp(-pl.card) : null;
+  }
   const m = k.market === 'COR' ? fx.props?.corners : fx.props?.cards;
   if (!m) return null;
   if (k.line === undefined) return mostProbs(m.h, m.a)[k.side as 'H' | 'D' | 'A'];
@@ -156,6 +165,7 @@ export function propSelections(fx: Fixture): Selection[] {
         const p = propProb(key, fx);
         if (p !== null) add(key, p, PROP_MARGIN.SC, SC_MAX_ODDS);
       }
+    for (const pl of fx.players) if (pl.card) add(keyPC(pl.id), 1 - Math.exp(-pl.card), PROP_MARGIN.PC, 26);
   }
   for (const [market, lines, margin] of [
     ['COR', CORNER_LINES, PROP_MARGIN.COR],
@@ -193,6 +203,11 @@ export function evaluateProp(key: string, st: MatchStats | undefined): Outcome |
       return st.first === k.player ? 'W' : 'L';
     }
     return g >= (k.side === 'ANY' ? 1 : Number(k.side)) ? 'W' : 'L';
+  }
+  if (k.market === 'PC') {
+    if (!st.played || !st.booked) return null;
+    if (!st.played.includes(k.player!)) return 'V';
+    return st.booked.includes(k.player!) ? 'W' : 'L';
   }
   const c = k.market === 'COR' ? st.corners : st.cards;
   if (!c) return null;

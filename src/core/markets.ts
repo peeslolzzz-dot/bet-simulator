@@ -53,6 +53,8 @@ export function parseKey(key: string): ParsedKey {
       return { market: 'TT', team: p[1] as 'H' | 'A', side: p[3], line: Number(p[2]) };
     case 'SC':
       return { market: 'SC', side: p[1], player: p.slice(2).join(':') };
+    case 'PC':
+      return { market: 'PC', side: 'Y', player: p.slice(1).join(':') };
     case 'COR':
     case 'CRD':
       return p[1] === 'MOST' ? { market: p[0], side: p[2] } : { market: p[0], side: p[2], line: Number(p[1]) };
@@ -76,6 +78,7 @@ export function groupOf(key: string): string {
   if (k.market === 'AH') return `AH:${fmtLine(k.side === 'H' ? k.line! : -k.line!)}`;
   // one goalscorer selection per player; one selection per corner / card line
   if (k.market === 'SC') return `SC:${k.player}`;
+  if (k.market === 'PC') return `PC:${k.player}`;
   if (k.market === 'COR' || k.market === 'CRD') return k.line === undefined ? `${k.market}:MOST` : `${k.market}:${k.line}`;
   return k.market;
 }
