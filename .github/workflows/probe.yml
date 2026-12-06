@@ -10,7 +10,7 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          S=https://www.thesportsdb.com/api/v1/json/3
+          S=https://www.thesportsdb.com/api/v1/json/123
           get sdb_past_bl.json "$S/eventspastleague.php?id=4331"
           get sdb_past_epl.json "$S/eventspastleague.php?id=4328"
           get sdb_next_bl.json "$S/eventsnextleague.php?id=4331"
