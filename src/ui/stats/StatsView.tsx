@@ -64,7 +64,7 @@ export function StatsView({ bets, ledger, now }: { bets: Bet[]; ledger: LedgerEn
 
   const from = period === 'all' ? undefined : now - Number(period) * 86_400_000;
   const filtered = useMemo(
-    () => applyFilter(bets, { from, league: league as any, category: ['single', 'acca', 'builder'].includes(type) ? (type as any) : 'all', market: ['1X2', 'OU', 'AH', 'BTTS', 'DC', 'CS', 'TT', 'SC', 'PC', 'COR', 'CRD'].includes(type) ? (type as any) : 'all' }),
+    () => applyFilter(bets, { from, league: league as any, category: ['single', 'acca', 'builder'].includes(type) ? (type as any) : 'all', market: ['1X2', 'OU', 'AH', 'BTTS', 'DC', 'CS', 'TT', 'DNB', 'WM', 'WTN', 'CLS', 'OE', 'EG', 'RB', 'RT', 'SC', 'PC', 'COR', 'CRD'].includes(type) ? (type as any) : 'all' }),
     [bets, from, league, type],
   );
   const s = useMemo(() => summarize(filtered), [filtered]);
@@ -117,6 +117,7 @@ export function StatsView({ bets, ledger, now }: { bets: Bet[]; ledger: LedgerEn
           { value: 'DC', label: t('market.DC') },
           { value: 'TT', label: t('market.TT') },
           { value: 'CS', label: t('market.CS') },
+          ...(['DNB', 'WM', 'WTN', 'CLS', 'OE', 'EG', 'RB', 'RT'] as const).map((m) => ({ value: m, label: t(`market.${m}`) })),
           { value: 'SC', label: t('market.SC') },
           { value: 'PC', label: t('market.PC') },
           { value: 'COR', label: t('market.COR') },
