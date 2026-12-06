@@ -10,8 +10,9 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          for q in "NS playpitchwise.com" "A playpitchwise.com" "AAAA playpitchwise.com" "CNAME www.playpitchwise.com" "A www.playpitchwise.com"; do
-            echo "== $q: $(dig +short $q | tr '\n' ' ')" | tee -a status.txt
+          for q in "A playpitchwise.com" "CNAME www.playpitchwise.com"; do echo "== $q: $(dig +short $q | tr '\n' ' ')" | tee -a status.txt; done
+          for u in http://playpitchwise.com/ https://playpitchwise.com/ https://playpitchwise.com/data/live.json https://peeslolzzz-dot.github.io/bet-simulator/; do
+            echo "== $u: $(curl -s -o /dev/null --max-time 20 -w '%{http_code} -> %{redirect_url} (%{ssl_verify_result})' "$u" || echo failed)" | tee -a status.txt
           done
           date -u | tee -a status.txt
       - name: Save to the probe-data branch
