@@ -10,32 +10,14 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          cat > ls.py <<'PY'
-          import json, time, urllib.request, os
-          L = 'https://prod-public-api.livescore.com/v1/api/app'
-          def get(path):
-              req = urllib.request.Request(L + path, headers={'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)'})
-              time.sleep(0.3)
-              with urllib.request.urlopen(req, timeout=30) as r: return json.load(r)
-          ours = {('england','premier-league'),('spain','laliga'),('italy','serie-a'),('germany','bundesliga'),('norway','eliteserien')}
-          out = {}
-          for d in ['20261125','20261126','20261128','20261129','20261130']:
-              day = get(f'/date/soccer/{d}/0?MD=1')
-              json.dump(day, open(f'lsday_{d}.json','w'))
-              for s in day.get('Stages', []):
-                  if (s.get('Ccd'), s.get('Scd')) in ours or s.get('Ccd') == 'champions-league':
-                      for e in s['Events']:
-                          eid = e['Eid']
-                          if e.get('Eps') not in ('FT','AET','AP'): continue
-                          rec = {'stage': [s.get('Ccd'), s.get('Scd')], 'ev': e}
-                          for k in ('incidents','lineups','statistics'):
-                              try: rec[k] = get(f'/{k}/soccer/{eid}?MD=1')
-                              except Exception as x: rec[k] = {'error': str(x)}
-                          out[eid] = rec
-          json.dump(out, open('ls_details.json','w'))
-          print(len(out))
-          PY
-          python3 ls.py | tee -a status.txt
+          B='https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures'
+          T=$(date -u +%F); Y=$(date -u -d yesterday +%F); N=$(date -u -d tomorrow +%F)
+          for lg in spanish-la-liga norwegian-tippeligaen premier-league italian-serie-a german-bundesliga; do
+            u="urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3A$lg&useSdApi=false"
+            curl -sL --max-time 25 -A 'Mozilla/5.0 (compatible; football-simulator-robot)' -H 'Origin: https://example.com' -D "h_app_$lg.txt" -o "bbc_app_$lg.json" "$B?selectedEndDate=$N&selectedStartDate=$Y&todayDate=$N&$u"; echo "app $lg $(wc -c < bbc_app_$lg.json)" | tee -a status.txt
+            get "bbc_today_$lg.json" "$B?selectedEndDate=$T&selectedStartDate=$T&todayDate=$T&$u"
+          done
+          date -u | tee -a status.txt
       - name: Save to the probe-data branch
         run: |
           cd out
