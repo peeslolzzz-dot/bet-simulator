@@ -32,19 +32,27 @@ export interface BbcEvent {
 }
 
 /**
- * Request URL for one league between two UTC days (yyyy-mm-dd, inclusive). The feed refuses
- * (HTTP 400) a "today" that is not today and days after it, so both are kept to today at most.
+ * Request URL for one league on one day (yyyy-mm-dd). The feed refuses (HTTP 400) most ranges of
+ * days that reach today and any "today" that is not today, so the app always asks one day at a time.
  */
-export function bbcUrl(league: LeagueCode, from: string, to: string, today = new Date().toISOString().slice(0, 10)): string {
-  const end = to > today ? today : to;
+export function bbcUrl(league: LeagueCode, date: string, today = new Date().toISOString().slice(0, 10)): string {
+  const d = date > today ? today : date;
   const q = new URLSearchParams({
-    selectedEndDate: end,
-    selectedStartDate: from > end ? end : from,
+    selectedEndDate: d,
+    selectedStartDate: d,
     todayDate: today,
     urn: `urn:bbc:sportsdata:football:tournament:${BBC_TOURNAMENT[league]}`,
     useSdApi: 'false',
   });
   return `${BBC_SCORES}?${q}`;
+}
+
+/** The days to ask for matches kicking off at these times (UK days; a day either side near midnight). */
+export function bbcDays(kickoffs: number[], today = new Date().toISOString().slice(0, 10)): string[] {
+  const out = new Set<string>();
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+  for (const k of kickoffs) for (const t of [k - 2 * 3600_000, k, k + 2 * 3600_000]) if (day(t) <= today) out.add(day(t));
+  return [...out].sort();
 }
 
 const int = (x: unknown) => (typeof x === 'string' && /^\d+$/.test(x) ? Number(x) : typeof x === 'number' && Number.isInteger(x) ? x : undefined);

@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { withLive } from '../core/inplay';
 import type { Fixture, LeagueCode, LiveInfo } from '../core/types';
-import { bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
+import { bbcDays, bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
 import { db } from './db';
 
 const MIN = 60_000;
@@ -51,17 +51,10 @@ async function poll(list: Fixture[], now: number): Promise<number> {
   for (const f of want) byLeague.set(f.league, [...(byLeague.get(f.league) ?? []), f]);
   await Promise.all(
     [...byLeague].map(async ([league, fxs]) => {
-      let events: BbcEvent[];
       // without an answer the last state is kept; it goes stale and the prices are suspended
       const keep = () => fxs.forEach((f) => prev[f.id] && (next[f.id] = prev[f.id]));
-      try {
-        // today, and yesterday for a match that started before midnight
-        const res = await fetch(bbcUrl(league, day(now - 3 * 60 * MIN), day(now), day(now)));
-        if (!res.ok) return keep();
-        events = parseBbc(await res.json());
-      } catch {
-        return keep(); // offline
-      }
+      const events = await fetchDays(league, bbcDays(fxs.map((f) => f.kickoff), day(now)), day(now));
+      if (!events) return keep(); // offline or refused
       const at = Date.now();
       for (const f of fxs) {
         const e = findBbcEvent(f, events);
@@ -77,6 +70,22 @@ async function poll(list: Fixture[], now: number): Promise<number> {
   );
   useLive.getState().set(next);
   return ended;
+}
+
+/** BBC events for one league on these days (one request a day; the feed refuses ranges). */
+export async function fetchDays(league: LeagueCode, days: string[], today: string): Promise<BbcEvent[] | null> {
+  const lists = await Promise.all(
+    days.map(async (d) => {
+      try {
+        const res = await fetch(bbcUrl(league, d, today));
+        return res.ok ? parseBbc(await res.json()) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (lists.every((l) => l === null)) return null;
+  return lists.flatMap((l) => l ?? []);
 }
 
 /** Store a final score (and the timeline in-play predictions are checked against). */

@@ -4,9 +4,9 @@
 // selections then settle at once; goalscorer, corner and card selections wait for the robot's
 // match details (line-ups, corners, cards).
 import type { Fixture, LeagueCode } from '../core/types';
-import { bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
+import { bbcDays, findBbcEvent } from '../robot/bbc';
 import { db } from './db';
-import { storeFinal } from './liveFeed';
+import { fetchDays, storeFinal } from './liveFeed';
 
 const MIN = 60_000;
 const D = 24 * 60 * MIN;
@@ -36,16 +36,9 @@ export async function quickResults(now: number, force = false): Promise<number> 
     for (const f of waiting) byLeague.set(f.league, [...(byLeague.get(f.league) ?? []), f]);
     let found = 0;
     for (const [league, list] of byLeague) {
-      const from = day(Math.min(...list.map((f) => f.kickoff)) - D),
-        to = day(Math.max(...list.map((f) => f.kickoff)) + D);
-      let events: BbcEvent[];
-      try {
-        const res = await fetch(bbcUrl(league, from, to));
-        if (!res.ok) continue;
-        events = parseBbc(await res.json());
-      } catch {
-        continue; // offline or the feed changed: the robot's file still brings results later
-      }
+      // offline or the feed changed: the robot's file still brings results later
+      const events = await fetchDays(league, bbcDays(list.map((f) => f.kickoff), day(now)), day(now));
+      if (!events) continue;
       for (const f of list) {
         const e = findBbcEvent(f, events);
         if (!e) continue;

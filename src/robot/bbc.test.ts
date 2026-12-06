@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bbcUrl, findBbcEvent, parseBbc } from './bbc';
+import { bbcDays, bbcUrl, findBbcEvent, parseBbc } from './bbc';
 
 const ev = (id: string, start: string, home: string, away: string, status: string, label: string, hs?: string, as?: string, extra: Record<string, string> = {}) => ({
   id,
@@ -50,14 +50,16 @@ describe('BBC scores feed', () => {
     expect(findBbcEvent(fx('Man City', 'Brentford', '2026-11-28T15:00:00Z'), events)).toBeUndefined();
   });
 
-  it('builds the request for one league', () => {
-    const u = new URL(bbcUrl('LALIGA', '2026-11-28', '2026-11-30'));
+  it('builds the request for one league and day', () => {
+    const u = new URL(bbcUrl('LALIGA', '2026-11-28', '2026-12-06'));
     expect(u.searchParams.get('urn')).toBe('urn:bbc:sportsdata:football:tournament:spanish-la-liga');
     expect(u.searchParams.get('selectedStartDate')).toBe('2026-11-28');
+    expect(u.searchParams.get('selectedEndDate')).toBe('2026-11-28');
+    expect(u.searchParams.get('todayDate')).toBe('2026-12-06');
     // never a day after today: the feed answers that with HTTP 400
-    const v = new URL(bbcUrl('LALIGA', '2026-12-05', '2026-12-07', '2026-12-06'));
-    expect(v.searchParams.get('selectedEndDate')).toBe('2026-12-06');
-    expect(v.searchParams.get('todayDate')).toBe('2026-12-06');
+    expect(new URL(bbcUrl('LALIGA', '2026-12-07', '2026-12-06')).searchParams.get('selectedEndDate')).toBe('2026-12-06');
+    expect(bbcDays([Date.parse('2026-12-06T15:00:00Z')], '2026-12-06')).toEqual(['2026-12-06']);
+    expect(bbcDays([Date.parse('2026-12-05T23:00:00Z')], '2026-12-06')).toEqual(['2026-12-05', '2026-12-06']);
   });
 });
 
