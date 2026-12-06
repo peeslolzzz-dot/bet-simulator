@@ -12,10 +12,10 @@ jobs:
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
           B='https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures'
           T=$(date -u +%F); Y=$(date -u -d yesterday +%F); N=$(date -u -d tomorrow +%F)
-          for lg in spanish-la-liga norwegian-tippeligaen premier-league italian-serie-a german-bundesliga; do
+          for lg in spanish-la-liga premier-league; do
             u="urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3A$lg&useSdApi=false"
-            curl -sL --max-time 25 -A 'Mozilla/5.0 (compatible; football-simulator-robot)' -H 'Origin: https://example.com' -D "h_app_$lg.txt" -o "bbc_app_$lg.json" "$B?selectedEndDate=$N&selectedStartDate=$Y&todayDate=$N&$u"; echo "app $lg $(wc -c < bbc_app_$lg.json)" | tee -a status.txt
-            get "bbc_today_$lg.json" "$B?selectedEndDate=$T&selectedStartDate=$T&todayDate=$T&$u"
+            get "bbc_live_$lg.json" "$B?selectedEndDate=$T&selectedStartDate=$Y&todayDate=$T&$u"
+            get "bbc_past_$lg.json" "$B?selectedEndDate=$Y&selectedStartDate=$(date -u -d '3 days ago' +%F)&todayDate=$T&$u"
           done
           date -u | tee -a status.txt
       - name: Save to the probe-data branch

@@ -54,6 +54,10 @@ describe('BBC scores feed', () => {
     const u = new URL(bbcUrl('LALIGA', '2026-11-28', '2026-11-30'));
     expect(u.searchParams.get('urn')).toBe('urn:bbc:sportsdata:football:tournament:spanish-la-liga');
     expect(u.searchParams.get('selectedStartDate')).toBe('2026-11-28');
+    // never a day after today: the feed answers that with HTTP 400
+    const v = new URL(bbcUrl('LALIGA', '2026-12-05', '2026-12-07', '2026-12-06'));
+    expect(v.searchParams.get('selectedEndDate')).toBe('2026-12-06');
+    expect(v.searchParams.get('todayDate')).toBe('2026-12-06');
   });
 });
 

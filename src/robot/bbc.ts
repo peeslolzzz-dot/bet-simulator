@@ -31,12 +31,16 @@ export interface BbcEvent {
   timeline: TimelineEvent[];
 }
 
-/** Request URL for one league between two UTC days (yyyy-mm-dd, inclusive). */
-export function bbcUrl(league: LeagueCode, from: string, to: string): string {
+/**
+ * Request URL for one league between two UTC days (yyyy-mm-dd, inclusive). The feed refuses
+ * (HTTP 400) a "today" that is not today and days after it, so both are kept to today at most.
+ */
+export function bbcUrl(league: LeagueCode, from: string, to: string, today = new Date().toISOString().slice(0, 10)): string {
+  const end = to > today ? today : to;
   const q = new URLSearchParams({
-    selectedEndDate: to,
-    selectedStartDate: from,
-    todayDate: to,
+    selectedEndDate: end,
+    selectedStartDate: from > end ? end : from,
+    todayDate: today,
     urn: `urn:bbc:sportsdata:football:tournament:${BBC_TOURNAMENT[league]}`,
     useSdApi: 'false',
   });

@@ -55,8 +55,8 @@ async function poll(list: Fixture[], now: number): Promise<number> {
       // without an answer the last state is kept; it goes stale and the prices are suspended
       const keep = () => fxs.forEach((f) => prev[f.id] && (next[f.id] = prev[f.id]));
       try {
-        // the feed lists matches by UK date; ask for the day either side as well
-        const res = await fetch(bbcUrl(league, day(now - 24 * 60 * MIN), day(now + 24 * 60 * MIN)));
+        // today, and yesterday for a match that started before midnight
+        const res = await fetch(bbcUrl(league, day(now - 3 * 60 * MIN), day(now), day(now)));
         if (!res.ok) return keep();
         events = parseBbc(await res.json());
       } catch {
