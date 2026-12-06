@@ -10,17 +10,14 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
+          B="https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures"
+          q() { echo "selectedEndDate=$2&selectedStartDate=$1&todayDate=$1&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament-collection%3Acollated&useSdApi=false"; }
+          get bbc_1125.json "$B?$(q 2026-11-25 2026-11-25)"
+          get bbc_1129.json "$B?$(q 2026-11-29 2026-11-29)"
+          get bbc_range.json "$B?$(q 2026-11-28 2026-11-30)"
+          get bbc_tour.json "$B?selectedEndDate=2026-11-30&selectedStartDate=2026-11-01&todayDate=2026-11-30&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3Apremier-league&useSdApi=false"
           L=https://prod-public-api.livescore.com/v1/api/app
-          O="Origin: https://example.com"
-          hdr() { curl -s -D - -o /dev/null --max-time 20 -H "$O" "$2" > "$1" || true; echo "== $2" >> status.txt; grep -i -E "^(HTTP|access-control|cache-control|age|x-cache)" "$1" >> status.txt || true; }
-          hdr h_ls_inc.txt "$L/incidents/soccer/1785454?MD=1"
-          hdr h_ls_day.txt "$L/date/soccer/20261206/0?MD=1"
-          hdr h_ls_live.txt "$L/live/soccer/0?MD=1"
-          hdr h_bbc.txt "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?selectedEndDate=2026-12-06&selectedStartDate=2026-12-06&todayDate=2026-12-06&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament-collection%3Acollated&useSdApi=false"
-          hdr h_fpl.txt "https://fantasy.premierleague.com/api/event/14/live/"
-          hdr h_oldb.txt "https://api.openligadb.de/getmatchdata/bl1"
-          for e in 1793641 1785454; do get ls_inc_$e.json "$L/incidents/soccer/$e?MD=1"; get ls_lu_$e.json "$L/lineups/soccer/$e?MD=1"; done
-          get ls_d3.json "$L/date/soccer/20261129/0?MD=1"
+          get ls_d4.json "$L/date/soccer/20261125/0?MD=1"
       - name: Save to the probe-data branch
         run: |
           cd out
