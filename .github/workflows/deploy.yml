@@ -39,12 +39,19 @@ jobs:
           # Google AdSense (Settings → Secrets and variables → Actions → Variables); empty = no ads
           VITE_ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
           VITE_ADSENSE_SLOT: ${{ vars.ADSENSE_SLOT }}
-      - name: Own web address and ads.txt (from the repository's Actions variables, if set)
+      - name: Own web address and ads.txt
         env:
-          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN || 'playpitchwise.com' }}
           ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
         run: |
-          if [ -n "$SITE_DOMAIN" ]; then echo "$SITE_DOMAIN" > dist/CNAME; fi
+          # the CNAME file moves the site to its own address; only once that address points to
+          # GitHub Pages, so the site never redirects to a name that does not work yet
+          if dig +short A "$SITE_DOMAIN" | grep -qE '^185\.199\.(108|109|110|111)\.153$'; then
+            echo "$SITE_DOMAIN" > dist/CNAME
+            echo "Serving at https://$SITE_DOMAIN"
+          else
+            echo "$SITE_DOMAIN does not point to GitHub Pages yet; staying on github.io"
+          fi
           if [ -n "$ADSENSE_CLIENT" ]; then echo "google.com, ${ADSENSE_CLIENT#ca-}, DIRECT, f08c47fec0942fa0" > dist/ads.txt; fi
       - name: Get the previously published data
         run: |

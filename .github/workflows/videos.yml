@@ -36,8 +36,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Film
         env:
-          SITE_LABEL: ${{ vars.SITE_DOMAIN || 'peeslolzzz-dot.github.io/bet-simulator' }}
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN || 'playpitchwise.com' }}
         run: |
+          # the own address once it works, the github.io one until then
+          if dig +short A "$SITE_DOMAIN" | grep -qE '^185\.199\.(108|109|110|111)\.153$'; then export SITE_LABEL="$SITE_DOMAIN"; else export SITE_LABEL='peeslolzzz-dot.github.io/bet-simulator'; fi
           git fetch -q --depth=1 origin gh-pages
           git show FETCH_HEAD:data/live.json > "$RUNNER_TEMP/live.json"
           npx vite-node scripts/videos.ts "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/new" "${{ inputs.kind || 'auto' }}"
