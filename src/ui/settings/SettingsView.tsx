@@ -225,7 +225,13 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
                 GamblingTherapy.org <ExternalLink size={13} />
               </a>
             </p>
-            <p className="mt-3 text-sm">
+            <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <a href="predictions/" className="text-muted underline underline-offset-2 hover:text-ink">
+                {t('settings.predictions')}
+              </a>
+              <a href="guides/" className="text-muted underline underline-offset-2 hover:text-ink">
+                {t('settings.guides')}
+              </a>
               <a href="privacy.html" className="text-muted underline underline-offset-2 hover:text-ink">
                 {t('settings.privacy')}
               </a>

@@ -1,5 +1,5 @@
 import { ChevronDown, RefreshCw, Search, Star } from 'lucide-react';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { LEAGUE, LEAGUES } from '../../core/leagues';
 import { dayKey } from '../../core/time';
 import type { Fixture, LeagueCode } from '../../core/types';
@@ -33,7 +33,9 @@ export function MatchesView({
   const [league, setLeague] = useState<LeagueCode | 'all' | 'fav'>('all');
   const [day, setDay] = useState<DayFilter>('all');
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  // a link from a prediction page (?match=<id>) opens that match
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('match'));
+  const [linked, setLinked] = useState(open);
 
   const today = dayKey(now);
   const tomorrow = dayKey(now + 86_400_000);
@@ -54,6 +56,13 @@ export function MatchesView({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fixtures, league, day, q, now, today, tomorrow, favs]);
+
+  useEffect(() => {
+    if (!linked || !list.some((fx) => fx.id === linked)) return;
+    document.getElementById(`m-${linked}`)?.scrollIntoView({ block: 'start' });
+    history.replaceState(null, '', location.pathname + location.hash);
+    setLinked(null);
+  }, [linked, list]);
 
   const groups = useMemo(() => {
     const g = new Map<string, Fixture[]>();
@@ -181,7 +190,7 @@ function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: numb
   const suspended = !!live && !fx.selections.length;
   const extra = fx.selections.length - 3;
   return (
-    <div className={cx(!first && 'border-t border-line')}>
+    <div id={`m-${fx.id}`} className={cx('scroll-mt-20', !first && 'border-t border-line')}>
       <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-3 px-3 py-3 sm:px-4 md:grid-cols-[minmax(0,1fr)_minmax(0,330px)_auto]">
         <button onClick={onToggle} className="flex min-w-0 items-center gap-3 text-left" aria-expanded={open}>
           <div className="w-12 shrink-0 text-center">

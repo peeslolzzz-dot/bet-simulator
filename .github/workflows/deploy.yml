@@ -49,8 +49,10 @@ jobs:
           if dig +short A "$SITE_DOMAIN" | grep -qE '^185\.199\.(108|109|110|111)\.153$'; then
             echo "$SITE_DOMAIN" > dist/CNAME
             echo "Serving at https://$SITE_DOMAIN"
+            echo "SITE_URL=https://$SITE_DOMAIN" >> "$GITHUB_ENV"
           else
             echo "$SITE_DOMAIN does not point to GitHub Pages yet; staying on github.io"
+            echo "SITE_URL=https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
           fi
           if [ -n "$ADSENSE_CLIENT" ]; then echo "google.com, ${ADSENSE_CLIENT#ca-}, DIRECT, f08c47fec0942fa0" > dist/ads.txt; fi
       - name: Get the previously published data
@@ -60,6 +62,9 @@ jobs:
             for f in live.json robot-state.json; do
               git show "FETCH_HEAD:data/$f" > "$RUNNER_TEMP/prev/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/prev/$f"
             done
+            # the match pages published before, so the archive keeps them (scripts/pages.ts)
+            git --work-tree=dist checkout FETCH_HEAD -- predictions 2>/dev/null || true
+            git reset -q
           fi
       - name: Run the data robot and publish (again every few minutes while matches are on)
         env:
@@ -71,6 +76,7 @@ jobs:
           deadline=$((SECONDS + LOOP_MINUTES * 60))
           last=-100000
           publish() {
+            npx vite-node scripts/pages.ts dist/data/live.json dist "$SITE_URL" || echo "Match pages failed"
             ( cd dist
               rm -rf .git
               touch .nojekyll

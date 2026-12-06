@@ -49,6 +49,8 @@ export const en = {
   'matches.liveNow': 'Live now',
   'fav.mine': 'My teams',
   'settings.privacy': 'Privacy policy',
+  'settings.predictions': 'Match predictions',
+  'settings.guides': 'Guides: how odds really work',
   'ad.label': 'Advertisement',
   'ad.houseTitle': 'Virtual money only',
   'ad.houseText': 'Pitchwise is a free game: you can never deposit, win or lose real money here. If betting for real is a problem for you or someone close to you, free help is available worldwide.',
