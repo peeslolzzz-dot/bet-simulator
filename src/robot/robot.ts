@@ -10,7 +10,8 @@
 //    and total goals. Without it, those are priced from team ratings.
 // Goalscorer, corner and card markets are always priced by the app's own models (props.ts).
 import { LEAGUES, RATING_ONLY_ESPN } from '../core/leagues';
-import { modelSelections } from '../core/markets';
+import { extraSelections, isScoreKey, modelSelections } from '../core/markets';
+import { scoreMatrix } from '../core/model';
 import { propSelections } from '../core/props';
 import type { Fixture, LeagueCode, Player, Selection } from '../core/types';
 import { applyOaScore, parseOaEvent } from '../data/oddsParse';
@@ -432,7 +433,7 @@ export async function runRobot(opts: {
       fixtures.set(target.id, { ...target, ref: { ...target.ref, twin: m.id } });
       continue;
     }
-    const main = m.selections.filter((x) => /^(1X2|OU|AH|BTTS):/.test(x.key));
+    const main = m.selections.filter((x) => isScoreKey(x.key));
     fixtures.set(target.id, { ...target, selections: main, model: m.model, margin: m.margin, oddsUpdatedAt: at, ref: { ...target.ref, marketAt: at, twin: m.id } });
   }
 
@@ -496,7 +497,7 @@ export async function runRobot(opts: {
       if (f.status !== 'scheduled' || !u.priced.selections.length || !u.priced.model) continue;
       const fresherOa = f.ref?.marketSrc === 'oa' && now - Number(f.ref?.marketAt ?? 0) < 12 * H;
       if (fresherOa) continue;
-      const main = u.priced.selections.filter((x) => /^(1X2|OU|AH|BTTS):/.test(x.key));
+      const main = u.priced.selections.filter((x) => isScoreKey(x.key));
       fixtures.set(f.id, { ...f, kickoff: f.source === 'fd' ? u.t : f.kickoff, selections: main, model: u.priced.model, margin: u.priced.margin, oddsUpdatedAt: now, ref: { ...f.ref, marketAt: now, marketSrc: 'fd' } });
       withPrices++;
     }
@@ -728,7 +729,9 @@ export async function runRobot(opts: {
     let main: Selection[];
     let model = f.model;
     if (marketAt && now - marketAt < MARKET_ODDS_MAX_AGE && model) {
-      main = f.selections.filter((s) => /^(1X2|OU|AH|BTTS):/.test(s.key));
+      main = f.selections.filter((s) => isScoreKey(s.key));
+      // prices kept from an earlier run may predate some markets: add them from the model
+      if (!main.some((s) => s.key.startsWith('DC:'))) main = [...main, ...extraSelections(scoreMatrix(model), Math.max(f.margin ?? MODEL_MARGIN, MODEL_MARGIN))];
     } else {
       const fdH = f.ref?.fdH,
         fdA = f.ref?.fdA;

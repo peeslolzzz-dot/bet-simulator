@@ -1,7 +1,7 @@
 // Bet Builder: several selections on the same match, priced from their joint probability
 // (not by multiplying odds), so correlated picks such as "Home win + Over 2.5" are priced realistically.
 import { MAX_GOALS, scoreMatrix, type ScoreMatrix } from './model';
-import { HOUSE_EDGE, canPush, evaluate, groupOf, isScoreKey, roundOddsDown } from './markets';
+import { CS_MARGIN, HOUSE_EDGE, canPush, evaluate, groupOf, isScoreKey, roundOddsDown } from './markets';
 import { PROP_MARGIN, isPropKey, propProbGiven } from './props';
 import type { Fixture } from './types';
 
@@ -42,6 +42,7 @@ export function jointProb(keys: string[], m: ScoreMatrix, fx?: Fixture): number 
 
 /** Margin per selection: props carry the bigger bookmaker margin of their market. */
 function selMargin(key: string, base: number): number {
+  if (key.startsWith('CS:')) return Math.max(base, CS_MARGIN);
   if (!isPropKey(key)) return base;
   return Math.max(base, PROP_MARGIN[key.split(':')[0] as keyof typeof PROP_MARGIN]);
 }

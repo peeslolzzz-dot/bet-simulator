@@ -67,6 +67,14 @@ export function selLabel(t: T, key: string, home: string, away: string, lang: La
       return `${k.side === 'H' ? home : away} ${dec(Number(fmtLine(k.line!))) === '0' ? '0' : (k.line! > 0 ? '+' : k.line! < 0 ? '−' : '') + dec(Math.abs(k.line!))}`;
     case 'BTTS':
       return `${t('sel.btts')}: ${k.side === 'Y' ? t('sel.yes') : t('sel.no')}`;
+    case 'DC': {
+      const part = (c: string) => (c === '1' ? home : c === '2' ? away : t('sel.draw').toLowerCase());
+      return `${part(k.side[0])} ${t('sel.or')} ${part(k.side[1])}`;
+    }
+    case 'CS':
+      return `${t('sel.cs')} ${k.side.replace('-', '–')}`;
+    case 'TT':
+      return `${k.team === 'H' ? home : away} ${k.side === 'O' ? t('sel.over').toLowerCase() : t('sel.under').toLowerCase()} ${dec(k.line!)} ${t('sel.goals')}`;
     case 'SC':
       return t(`sel.sc${k.side}` as any, { name: player ?? '?' });
     case 'COR':

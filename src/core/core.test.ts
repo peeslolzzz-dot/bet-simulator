@@ -222,3 +222,39 @@ describe('stats and bankroll', () => {
     expect(series[series.length - 1].pl).toBe(50);
   });
 });
+
+describe('double chance, correct score and team goals', () => {
+  it('settles on the final score', async () => {
+    const { evaluate } = await import('./markets');
+    expect(evaluate('DC:1X', 1, 1)).toBe('W');
+    expect(evaluate('DC:1X', 0, 1)).toBe('L');
+    expect(evaluate('DC:12', 2, 2)).toBe('L');
+    expect(evaluate('DC:X2', 0, 3)).toBe('W');
+    expect(evaluate('CS:2-1', 2, 1)).toBe('W');
+    expect(evaluate('CS:2-1', 1, 2)).toBe('L');
+    expect(evaluate('TT:H:1.5:O', 2, 0)).toBe('W');
+    expect(evaluate('TT:A:0.5:U', 3, 0)).toBe('W');
+    expect(evaluate('TT:A:0.5:O', 3, 0)).toBe('L');
+  });
+
+  it('prices them from the model with the house edge, and they combine in a Bet Builder', async () => {
+    const { modelSelections, devig, HOUSE_EDGE, groupOf, counterpartOf } = await import('./markets');
+    const { priceBuilder } = await import('./builder');
+    const model = { lh: 1.6, la: 1.1, rho: -0.05 };
+    const sels = modelSelections(model, 0.06);
+    const get = (k: string) => sels.find((s) => s.key === k)!;
+    expect(get('DC:1X').odds).toBeLessThan(get('1X2:H').odds);
+    // correct scores carry a bigger margin
+    const cs = sels.filter((s) => s.key.startsWith('CS:'));
+    expect(cs.length).toBeGreaterThan(15);
+    for (const s of cs) expect(s.odds * s.fair).toBeLessThanOrEqual(1 / 1.18 + 1e-9);
+    const tt = devig([get('TT:H:1.5:O').odds, get('TT:H:1.5:U').odds]);
+    expect(tt.overround).toBeGreaterThanOrEqual(HOUSE_EDGE);
+    expect(groupOf('TT:H:1.5:O')).toBe(groupOf('TT:H:1.5:U'));
+    expect(counterpartOf('TT:A:0.5:O')).toBe('TT:A:0.5:U');
+    const fx = { id: 'x', model, margin: 0.06, selections: sels } as any;
+    const b = priceBuilder(['DC:1X', 'TT:A:0.5:O', 'OU:2.5:O'], fx);
+    expect(b.ok).toBe(true);
+    expect(priceBuilder(['CS:2-1', '1X2:A'], fx)).toMatchObject({ ok: false, error: 'impossible' });
+  });
+});
