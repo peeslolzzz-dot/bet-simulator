@@ -10,11 +10,8 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          for d in pitchwise.com pitchwise.app pitchwise.net pitchwise.io pitchwise.games pitchwise.gg playpitchwise.com pitchwiseapp.com getpitchwise.com pitchwise.football; do
-            tld=${d##*.}
-            case $tld in com|net) u="https://rdap.verisign.com/$tld/v1/domain/$d";; app) u="https://pubapi.registry.google/rdap/domain/$d";; *) u="https://rdap.org/domain/$d";; esac
-            code=$(curl -sL --max-time 20 -o /dev/null -w '%{http_code}' "$u" || true)
-            echo "$code $d" | tee -a status.txt
+          for q in "NS playpitchwise.com" "A playpitchwise.com" "AAAA playpitchwise.com" "CNAME www.playpitchwise.com" "A www.playpitchwise.com"; do
+            echo "== $q: $(dig +short $q | tr '\n' ' ')" | tee -a status.txt
           done
           date -u | tee -a status.txt
       - name: Save to the probe-data branch
