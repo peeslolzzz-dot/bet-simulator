@@ -165,15 +165,19 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
   const players = (fx.players ?? []).filter((p) => fx.selections.some((s) => s.key === `SC:ANY:${p.id}`));
   if (!players.length) return null;
   const get = (k: string) => fx.selections.find((s) => s.key === k);
-  const cols: [string, string][] = [
+  // only columns this match has prices for (e.g. no first goalscorer without goal times)
+  const cols = ([
     ['ANY', t('sc.any')],
     ['FIRST', t('sc.first')],
     ['2', t('sc.two')],
     ['3', t('sc.three')],
-  ];
+  ] as [string, string][]).filter(([k]) => fx.selections.some((s) => s.key.startsWith(`SC:${k}:`)));
   const team = (side: 'H' | 'A') => players.filter((p) => p.team === side);
   const shown = (side: 'H' | 'A') => (all ? team(side) : team(side).slice(0, 4));
-  const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))] items-center gap-1 sm:gap-2';
+  const grid = cx(
+    'grid items-center gap-1 sm:gap-2',
+    cols.length === 4 ? 'grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))]' : cols.length === 3 ? 'grid-cols-[minmax(0,1fr)_repeat(3,minmax(46px,64px))]' : 'grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]',
+  );
   return (
     <MarketBlock title={t('market.SC')}>
       <div className="space-y-3">

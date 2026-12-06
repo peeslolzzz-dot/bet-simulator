@@ -52,19 +52,26 @@ For **real matches**, use **Settings → Data source → Live data**. The defaul
 
 A small robot runs on GitHub's servers every 3 hours (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file.
 
-- **Matches, results, goalscorers, corners, cards and who played** come from ESPN's public match feed. It needs no key and no account. It is an unofficial feed, so if ESPN changes it the robot may stop updating until the code is adapted; the app then keeps showing the last data and Settings shows the problem.
-- **Odds** are calculated by the app:
-  - match result, total goals, handicap and BTTS from team ratings fitted to recent results (Champions League opponents are rated with results from other European leagues);
-  - goalscorers from each player's share of his team's goals when he plays;
-  - corners and cards from each team's recent averages.
-- **If the feed refuses GitHub's servers** (it currently answers HTTP 403 there), two things keep the app working:
-  - the robot falls back to The Odds API for fixtures, odds and results (needs the free `ODDS_API_KEY` secret below);
-  - the app reads the same feed **directly from your browser** while it is open (Settings → *Goalscorer, corner and card markets* → **Test match feed**). If the feed allows that, goalscorer, corner and card markets appear on real matches, with the robot's bookmaker prices merged in. If it refuses there too, those markets are simply not offered for live matches.
-- The robot keeps its memory (past results, player statistics) in `data/robot-state.json`. Building that history the first time takes a few runs (about half a day); until then some matches may show fewer markets.
+All sources below are free and need no key or account:
 
-#### Optional: real bookmaker prices for the main markets
+| Source | What it gives |
+|---|---|
+| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for corner/card rates of Champions League teams. |
+| [Fantasy Premier League](https://fantasy.premierleague.com/) | Every Premier League player with goals, expected goals, minutes and injury news; per match: scorers, cards and who played; all Premier League fixtures and fast results. |
+| ESPN's public match feed | Fixtures, results, goalscorers with goal times, corners, cards and line-ups for all six leagues. It refuses GitHub's servers (HTTP 403), so the app reads it **from your browser** while the site is open, if your browser is allowed to (Settings → *Extra: match feed in this browser*). |
 
-With a free key from The Odds API, match result and total goals use real bookmaker prices (median across bookmakers, with the house edge added) instead of ratings.
+What that means for the markets:
+
+- **Match result, total goals, handicap, BTTS:** real bookmaker prices (median across bookmakers, with the house edge added) for this week's matches; later matches are priced from team ratings fitted to recent results and expected goals.
+- **Corners and cards:** calculated from each team's recent averages, for all five domestic leagues except Eliteserien, and for Champions League teams from those leagues.
+- **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals (expected goals and goals per 90 minutes, recent minutes, injury news). Premier League for everyone; other leagues, and *first goalscorer*, when your browser can read the ESPN feed.
+- **Settlement:** Premier League results, scorers and cards within hours (Fantasy Premier League); other results and corners from football-data.co.uk, usually within 1–3 days. Goalscorer, corner and card selections wait up to 8 days for their statistics before they are made void.
+- The robot keeps its memory (past results, statistics) in `data/robot-state.json` on the `gh-pages` branch.
+- If a source stops answering, the app keeps the last data and Settings shows the problem. These are public files and pages, not official APIs, so a format change can need a code update.
+
+#### Optional: Champions League prices and faster results
+
+A free key from The Odds API adds Champions League fixtures and bookmaker prices, fixtures beyond this week with prices, and faster results outside the Premier League. Leagues that already have free bookmaker prices do not spend credits on prices.
 
 1. Create a free account at <https://the-odds-api.com/#get-access> (the free Starter plan). The key arrives by email.
 2. On GitHub, open this repository → **Settings → Secrets and variables → Actions → New repository secret**.
@@ -118,7 +125,7 @@ If the site does not appear, check **Settings → Pages**: the source should be 
 ```
 src/core/      odds model (Dixon–Coles), markets, Bet Builder pricing, settlement, bankroll, stats (unit-tested)
 src/data/      demo generator, robot feed, API-Football and The Odds API clients, storage, background services
-src/robot/     the GitHub data robot: ESPN feed parsing, team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
+src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, ESPN), team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
 src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
 src/state/     settings and slip stores
