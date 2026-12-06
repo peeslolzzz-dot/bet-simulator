@@ -5,13 +5,15 @@ import { ExternalLink } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 
-const CLIENT = import.meta.env.VITE_ADSENSE_CLIENT as string | undefined;
+const CLIENT = (import.meta.env.VITE_ADSENSE_CLIENT as string | undefined) || 'ca-pub-1307208402489049';
 const SLOT = import.meta.env.VITE_ADSENSE_SLOT as string | undefined;
-export const ADS_ON = !!(CLIENT && SLOT);
+/** On once there is an ad unit (index.html already loads Google's script, which AdSense needs to review the site). */
+export const ADS_ON = !!SLOT;
 
 let loading: Promise<void> | null = null;
 function loadAdSense(): Promise<void> {
   loading ??= new Promise((resolve, reject) => {
+    if ((window as any).adsbygoogle?.loaded || document.querySelector('script[src*="adsbygoogle.js"]')) return resolve(); // index.html loads it; the queue waits for it
     const s = document.createElement('script');
     s.async = true;
     s.crossOrigin = 'anonymous';

@@ -37,12 +37,12 @@ jobs:
       - run: npm run build
         env:
           # Google AdSense (Settings → Secrets and variables → Actions → Variables); empty = no ads
-          VITE_ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
+          VITE_ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT || 'ca-pub-1307208402489049' }}
           VITE_ADSENSE_SLOT: ${{ vars.ADSENSE_SLOT }}
       - name: Own web address and ads.txt
         env:
           SITE_DOMAIN: ${{ vars.SITE_DOMAIN || 'playpitchwise.com' }}
-          ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT }}
+          ADSENSE_CLIENT: ${{ vars.ADSENSE_CLIENT || 'ca-pub-1307208402489049' }}
         run: |
           # the CNAME file moves the site to its own address; only once that address points to
           # GitHub Pages, so the site never redirects to a name that does not work yet
