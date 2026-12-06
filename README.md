@@ -58,7 +58,7 @@ All sources below are free and need no key or account:
 
 | Source | What it gives |
 |---|---|
-| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for the team ratings of Champions League teams. |
+| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for the recent form of Champions League teams. |
 | [Fantasy Premier League](https://fantasy.premierleague.com/) | Every Premier League player with goals, expected goals, minutes and injury news; per match: scorers, cards and who played; all Premier League fixtures and fast results. |
 | ESPN's public match feed | Fixtures, results, goalscorers with goal times, corners, cards and line-ups for all six leagues. It refuses GitHub's servers (HTTP 403), so the app reads it **from your browser** while the site is open, if your browser is allowed to (Settings → *Extra: match feed in this browser*). |
 
