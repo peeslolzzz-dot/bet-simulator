@@ -81,6 +81,7 @@ export const en = {
   'sc.showFewer': 'Show fewer',
   'detail.dcLegend': '1 = {home} · X = draw · 2 = {away}',
   'detail.pcNote': 'Yellow or red card. Void if the player does not take part.',
+  'detail.corLegend': '1 = {home} · X = equal · 2 = {away}',
   'detail.propsNote': 'Goalscorer, corner and card odds are calculated by the app from team and player statistics. Own goals do not count. If a player does not take part, the selection is void. Cards: each yellow and red card shown counts 1.',
   'market.builder': 'Bet Builder',
   'market.acca': 'Accumulator',

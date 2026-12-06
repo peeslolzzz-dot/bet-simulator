@@ -8,18 +8,20 @@ A risk-free alternative to sports betting. You predict real football matches wit
 
 - **Leagues:** Premier League, Champions League, La Liga, Serie A, Bundesliga and Eliteserien (shown only when in season).
 - **Markets:**
-  - match result (1X2), total goals (over/under), Asian handicap (including quarter lines with half-win/half-loss) and both teams to score
+  - match result (1X2), double chance, total goals (over/under), team goals, Asian handicap (including quarter lines with half-win/half-loss), both teams to score and correct score
   - **goalscorers:** anytime, first goalscorer, 2+ goals and hat-trick
+  - **player cards:** player to be booked (yellow or red)
   - **corners:** total corners and most corners
   - **cards:** total cards (each yellow and red card shown counts 1)
+- **Match analysis:** market probabilities, expected goals, most likely scores, league table with form, and head-to-head.
 - **Prediction slip:**
   - **Singles.**
   - **Accumulators:** one pick per match.
   - **Bet Builder:** several picks from the same match. Its odds come from the joint probability of the final score, so correlated picks (e.g. "Home win + Over 2.5") are priced realistically rather than multiplied. Impossible or redundant combinations are blocked.
-- **House edge:** like a real bookmaker, every price carries a margin: at least 5 % on match markets, 8 % on corners and cards, and 12 % on goalscorers. If bookmaker prices are thinner, they are shaded down, and odds are always rounded down. Over time you lose money unless you beat the market.
+- **House edge:** like a real bookmaker, every price carries a margin: at least 5 % on match markets, 8 % on corners and cards, 12 % on goalscorers and player cards, and 18 % on correct score. If bookmaker prices are thinner, they are shaded down, and odds are always rounded down. Over time you lose money unless you beat the market.
 - **Automatic settlement** on the regular-time result:
   - Postponed, cancelled or abandoned matches are void.
-  - Goalscorer markets: own goals don't count. If the player doesn't take part, the selection is void (a Bet Builder containing it is void too).
+  - Goalscorer markets: own goals don't count. Player markets: if the player doesn't take part, the selection is void (a Bet Builder containing it is void too).
   - Void legs in accumulators count as odds 1.00.
 - **Virtual bankroll:**
   - You start with 10 000 kr.
@@ -65,6 +67,9 @@ What that means for the markets:
 - **Match result, total goals, handicap, BTTS:** real bookmaker prices (median across bookmakers, with the house edge added) for this week's matches; later matches are priced from team ratings fitted to recent results and expected goals.
 - **Corners and cards:** calculated from each team's recent averages, for all five domestic leagues except Eliteserien, and for Champions League teams from those leagues.
 - **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals (expected goals and goals per 90 minutes, recent minutes, injury news). Premier League for everyone; other leagues, and *first goalscorer*, when your browser can read the ESPN feed.
+- **Player cards** (Premier League): from each player's yellow and red cards per 90 minutes, recent minutes and injury news.
+- **Double chance, team goals, correct score:** from the goals model fitted to the bookmaker prices.
+- **League tables, form and head-to-head:** from the same results data.
 - **Settlement:** Premier League results, scorers and cards within hours (Fantasy Premier League); other results and corners from football-data.co.uk, usually within 1–3 days. Goalscorer, corner and card selections wait up to 8 days for their statistics before they are made void.
 - The robot keeps its memory (past results, statistics) in `data/robot-state.json` on the `gh-pages` branch.
 - If a source stops answering, the app keeps the last data and Settings shows the problem. These are public files and pages, not official APIs, so a format change can need a code update.

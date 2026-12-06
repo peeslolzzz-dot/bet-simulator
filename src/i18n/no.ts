@@ -83,6 +83,7 @@ export const no: Dict = {
   'sc.showFewer': 'Vis færre',
   'detail.dcLegend': '1 = {home} · X = uavgjort · 2 = {away}',
   'detail.pcNote': 'Gult eller rødt kort. Annulleres hvis spilleren ikke deltar.',
+  'detail.corLegend': '1 = {home} · X = likt · 2 = {away}',
   'detail.propsNote': 'Odds for målscorere, cornere og kort beregnes av appen ut fra lag- og spillerstatistikk. Selvmål teller ikke. Hvis en spiller ikke deltar, blir valget annullert. Kort: hvert gult og rødt kort som vises teller 1.',
   'market.builder': 'Bet Builder',
   'market.acca': 'Kombinasjon',

@@ -156,11 +156,12 @@ function Markets({ fx }: { fx: Fixture }) {
               {(['H', 'D', 'A'] as const).map((sd) => {
                 const sel = get(`COR:MOST:${sd}`);
                 return (
-                  <OddsButton key={sd} fx={fx} sel={sel} label={sd === 'H' ? fx.home.name : sd === 'A' ? fx.away.name : t('sel.equal')} disabled={sel && dis(sel.key)} compact />
+                  <OddsButton key={sd} fx={fx} sel={sel} label={sd === 'H' ? '1' : sd === 'A' ? '2' : 'X'} disabled={sel && dis(sel.key)} compact />
                 );
               })}
             </div>
           )}
+          {get('COR:MOST:H') && <p className="mt-1.5 truncate text-[11px] text-faint">{t('detail.corLegend', { home: fx.home.name, away: fx.away.name })}</p>}
         </MarketBlock>
       )}
 
