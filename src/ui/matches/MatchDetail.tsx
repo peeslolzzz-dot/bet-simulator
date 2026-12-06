@@ -46,6 +46,41 @@ function Markets({ fx }: { fx: Fixture }) {
   const ah = by('AH:H:');
   const builderPrice = item && item.keys.length > 1 ? priceBuilder(item.keys, fx) : null;
   const dis = (k: string) => builderOn && !builderSupports(k);
+  // markets in tabs, so the page stays short
+  const has = (re: RegExp) => fx.selections.some((s) => re.test(s.key));
+  const cats = (
+    [
+      ['popular', /^(1X2|DC|DNB|BTTS|OU):/],
+      ['goals', /^(OU|TT|EG|OE|CLS|WTN):/],
+      ['handicap', /^(AH|WM):/],
+      ['combos', /^(RB|RT|CS):/],
+      ['players', /^(SC|PC):/],
+      ['specials', /^(COR|CRD):/],
+    ] as const
+  ).filter(([, re]) => has(re));
+  const [catPick, setCat] = useState<string>('popular');
+  const cat = cats.some(([c]) => c === catPick) ? catPick : (cats[0]?.[0] ?? 'popular');
+  const on = (c: string) => cat === c;
+  // short labels for the combined markets: "1 & Yes", "X & Over 2.5"
+  const comboLabel = (k: string) => {
+    const [m, r, x] = k.split(':');
+    const res = r === 'H' ? '1' : r === 'D' ? 'X' : '2';
+    const second = m === 'RB' ? (x === 'Y' ? t('sel.yes') : t('sel.no')) : `${x === 'O' ? t('sel.over') : t('sel.under')} ${lang === 'no' ? '2,5' : '2.5'}`;
+    return `${res} & ${second}`;
+  };
+  const simple = (title: string, keys: string[], cols: 2 | 3 = 2, lbl?: (k: string) => string) => {
+    const sels = keys.map((k) => get(k)).filter((x): x is Selection => !!x);
+    if (!sels.length) return null;
+    return (
+      <MarketBlock title={title}>
+        <div className={cx('grid gap-2', cols === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
+          {sels.map((sel) => (
+            <OddsButton key={sel.key} fx={fx} sel={sel} label={lbl ? lbl(sel.key) : label(sel)} disabled={dis(sel.key)} compact />
+          ))}
+        </div>
+      </MarketBlock>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -63,6 +98,26 @@ function Markets({ fx }: { fx: Fixture }) {
         </div>
       )}
 
+      {cats.length > 1 && (
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist">
+          {cats.map(([c]) => (
+            <button
+              key={c}
+              role="tab"
+              aria-selected={on(c)}
+              onClick={() => setCat(c)}
+              className={cx(
+                'h-8 shrink-0 rounded-full border px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+                on(c) ? 'border-chalk bg-chalk text-chalk-ink' : 'border-line text-muted hover:text-ink',
+              )}
+            >
+              {t(`market.${c}` as any)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {on('popular') && (
       <MarketBlock title={t('market.1X2')}>
         <div className="grid grid-cols-3 gap-2">
           {(['H', 'D', 'A'] as const).map((s) => {
@@ -71,8 +126,10 @@ function Markets({ fx }: { fx: Fixture }) {
           })}
         </div>
       </MarketBlock>
+      )}
+      {on('popular') && simple(t('market.DNB'), ['DNB:H', 'DNB:A'], 2, (k) => (k.endsWith('H') ? fx.home.name : fx.away.name))}
 
-      {ouLines.length > 0 && (
+      {(on('popular') || on('goals')) && ouLines.length > 0 && (
         <MarketBlock title={t('market.OU')}>
           <div className="grid grid-cols-2 gap-2">
             {ouLines.map((line) =>
@@ -85,7 +142,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {ah.length > 0 && (
+      {on('handicap') && ah.length > 0 && (
         <MarketBlock title={t('market.AH')}>
           <div className="grid grid-cols-2 gap-2">
             {ah.map((h) => {
@@ -100,7 +157,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {get('BTTS:Y') && (
+      {on('popular') && get('BTTS:Y') && (
         <MarketBlock title={t('market.BTTS')}>
           <div className="grid grid-cols-2 gap-2">
             <OddsButton fx={fx} sel={get('BTTS:Y')} label={t('sel.yes')} />
@@ -109,7 +166,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {get('DC:1X') && (
+      {on('popular') && get('DC:1X') && (
         <MarketBlock title={t('market.DC')}>
           <div className="grid grid-cols-3 gap-2">
             {(['1X', '12', 'X2'] as const).map((s) => {
@@ -121,7 +178,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {by('TT:').length > 0 && (
+      {on('goals') && by('TT:').length > 0 && (
         <MarketBlock title={t('market.TT')}>
           <div className="space-y-3">
             {(['H', 'A'] as const).map((team) => {
@@ -146,12 +203,23 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      <Scorers fx={fx} dis={dis} />
-      <PlayerCards fx={fx} dis={dis} />
+      {on('goals') && simple(t('market.EG'), ['EG:0', 'EG:1', 'EG:2', 'EG:3', 'EG:4', 'EG:5', 'EG:6'], 3, (k) => (k === 'EG:6' ? '6+' : k.slice(3)))}
+      {on('goals') && simple(t('market.OE'), ['OE:O', 'OE:E'], 2, (k) => (k.endsWith('O') ? t('sel.odd') : t('sel.even')))}
+      {on('goals') && simple(t('market.CLS'), ['CLS:H', 'CLS:A'], 2, (k) => (k.endsWith('H') ? fx.home.name : fx.away.name))}
+      {on('goals') && simple(t('market.WTN'), ['WTN:H', 'WTN:A'], 2, (k) => (k.endsWith('H') ? fx.home.name : fx.away.name))}
+      {on('handicap') && simple(t('market.WM'), ['WM:H1', 'WM:H2', 'WM:H3', 'WM:D', 'WM:A1', 'WM:A2', 'WM:A3'], 2)}
+      {on('combos') && simple(t('market.RB'), ['RB:H:Y', 'RB:H:N', 'RB:D:Y', 'RB:D:N', 'RB:A:Y', 'RB:A:N'], 2, comboLabel)}
+      {on('combos') && simple(t('market.RT'), ['RT:H:O', 'RT:H:U', 'RT:D:O', 'RT:D:U', 'RT:A:O', 'RT:A:U'], 2, comboLabel)}
+      {on('combos') && (by('RB:').length > 0 || by('RT:').length > 0) && (
+        <p className="-mt-3 truncate text-[11px] text-faint">{t('detail.dcLegend', { home: fx.home.name, away: fx.away.name })}</p>
+      )}
 
-      <CorrectScore fx={fx} dis={dis} />
+      {on('players') && <Scorers fx={fx} dis={dis} />}
+      {on('players') && <PlayerCards fx={fx} dis={dis} />}
 
-      {by('COR:').length > 0 && (
+      {on('combos') && <CorrectScore fx={fx} dis={dis} />}
+
+      {on('specials') && by('COR:').length > 0 && (
         <MarketBlock title={t('market.corTotal')}>
           <LinePairs fx={fx} prefix="COR" dis={dis} />
           {get('COR:MOST:H') && <h4 className="mt-3 mb-2 text-[11px] font-semibold text-faint">{t('market.corMost')}</h4>}
@@ -169,13 +237,13 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {by('CRD:').length > 0 && (
+      {on('specials') && by('CRD:').length > 0 && (
         <MarketBlock title={t('market.crdTotal')}>
           <LinePairs fx={fx} prefix="CRD" dis={dis} />
         </MarketBlock>
       )}
 
-      {fx.selections.some((s) => isPropKey(s.key)) && (
+      {(on('players') || on('specials')) && fx.selections.some((s) => isPropKey(s.key)) && (
         <p className="text-xs text-muted">{t('detail.propsNote')}</p>
       )}
     </div>

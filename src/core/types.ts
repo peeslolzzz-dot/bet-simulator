@@ -2,7 +2,7 @@
 
 export type Profile = 'demo' | 'live';
 export type LeagueCode = 'EPL' | 'UCL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'ELITE';
-export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'SC' | 'PC' | 'COR' | 'CRD';
+export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'DNB' | 'WM' | 'WTN' | 'CLS' | 'OE' | 'EG' | 'RB' | 'RT' | 'SC' | 'PC' | 'COR' | 'CRD';
 export type DataSource = 'demo' | 'apifootball' | 'oddsapi' | 'espn' | 'fd' | 'ls';
 
 export type FixtureStatus =

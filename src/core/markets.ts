@@ -11,6 +11,14 @@ import type { MarketType, ModelParams, Outcome, Selection } from './types';
    DC:1X | DC:12 | DC:X2              double chance
    CS:<home>-<away>                   correct score, e.g. CS:2-1
    TT:H|A:<line>:O|U                  team total goals, e.g. TT:H:1.5:O
+   DNB:H | DNB:A                      draw no bet (stake back on a draw)
+   WM:H1|H2|H3|D|A1|A2|A3             winning margin (3 = three or more)
+   WTN:H | WTN:A                      win to nil
+   CLS:H | CLS:A                      team keeps a clean sheet
+   OE:O | OE:E                        odd / even number of goals
+   EG:0 … EG:6                        exact number of goals (6 = six or more)
+   RB:H|D|A:Y|N                       result and both teams to score
+   RT:H|D|A:O|U                       result and total goals over / under 2.5
    SC:…, COR:…, CRD:…                 goalscorer, corner and card markets (see props.ts)
 */
 
@@ -51,6 +59,16 @@ export function parseKey(key: string): ParsedKey {
       return { market: 'CS', side: p[1] };
     case 'TT':
       return { market: 'TT', team: p[1] as 'H' | 'A', side: p[3], line: Number(p[2]) };
+    case 'DNB':
+    case 'WM':
+    case 'WTN':
+    case 'CLS':
+    case 'OE':
+    case 'EG':
+      return { market: p[0], side: p[1] };
+    case 'RB':
+    case 'RT':
+      return { market: p[0], side: `${p[1]}:${p[2]}`, ...(p[0] === 'RT' ? { line: COMBO_LINE } : {}) };
     case 'SC':
       return { market: 'SC', side: p[1], player: p.slice(2).join(':') };
     case 'PC':
@@ -70,11 +88,15 @@ export const keyDC = (s: '1X' | '12' | 'X2') => `DC:${s}`;
 export const keyCS = (h: number, a: number) => `CS:${h}-${a}`;
 export const keyTT = (team: 'H' | 'A', line: number, s: 'O' | 'U') => `TT:${team}:${line}:${s}`;
 
+/** The goal line of the result-and-total market. */
+export const COMBO_LINE = 2.5;
+
 /** Group id: selections in the same group are mutually exclusive outcomes of one market. */
 export function groupOf(key: string): string {
   const k = parseKey(key);
   if (k.market === 'OU') return `OU:${k.line}`;
   if (k.market === 'TT') return `TT:${k.team}:${k.line}`;
+  if (k.market === 'CLS') return `CLS:${k.side}`;
   if (k.market === 'AH') return `AH:${fmtLine(k.side === 'H' ? k.line! : -k.line!)}`;
   // one goalscorer selection per player; one selection per corner / card line
   if (k.market === 'SC') return `SC:${k.player}`;
@@ -89,6 +111,8 @@ export function counterpartOf(key: string): string | null {
   if (k.market === 'OU') return keyOU(k.line!, k.side === 'O' ? 'U' : 'O');
   if (k.market === 'AH') return keyAH(k.side === 'H' ? 'A' : 'H', -k.line!);
   if (k.market === 'BTTS') return keyBTTS(k.side === 'Y' ? 'N' : 'Y');
+  if (k.market === 'OE') return `OE:${k.side === 'O' ? 'E' : 'O'}`;
+  if (k.market === 'DNB') return `DNB:${k.side === 'H' ? 'A' : 'H'}`;
   if (k.market === 'TT') return keyTT(k.team!, k.line!, k.side === 'O' ? 'U' : 'O');
   if ((k.market === 'COR' || k.market === 'CRD') && k.line !== undefined) return `${k.market}:${k.line}:${k.side === 'O' ? 'U' : 'O'}`;
   return null;
@@ -97,6 +121,8 @@ export function counterpartOf(key: string): string | null {
 /** True when the line can produce a push or half result (whole or quarter lines). */
 export function canPush(key: string): boolean {
   const k = parseKey(key);
+  if (k.market === 'DNB') return true; // stake back on a draw
+  if (k.market === 'RT') return false;
   if (k.line === undefined) return false;
   // half lines (x.5) are the only ones that always produce a clean win or loss
   return Math.abs(Math.round(k.line * 4) % 4) !== 2;
@@ -157,15 +183,41 @@ export function evaluate(key: string, h: number, a: number): Outcome {
       const g = k.team === 'H' ? h : a;
       return k.side === 'O' ? asian(g, -line4) : asian(-g, line4);
     }
+    case 'DNB':
+      if (h === a) return 'P';
+      return (k.side === 'H') === h > a ? 'W' : 'L';
+    case 'WM': {
+      if (k.side === 'D') return h === a ? 'W' : 'L';
+      const d = k.side[0] === 'H' ? h - a : a - h,
+        n = Number(k.side.slice(1));
+      return n === 3 ? (d >= 3 ? 'W' : 'L') : d === n ? 'W' : 'L';
+    }
+    case 'WTN':
+      return k.side === 'H' ? (h > 0 && a === 0 ? 'W' : 'L') : a > 0 && h === 0 ? 'W' : 'L';
+    case 'CLS':
+      return (k.side === 'H' ? a : h) === 0 ? 'W' : 'L';
+    case 'OE':
+      return ((h + a) % 2 === 1) === (k.side === 'O') ? 'W' : 'L';
+    case 'EG': {
+      const n = Number(k.side);
+      return n === 6 ? (h + a >= 6 ? 'W' : 'L') : h + a === n ? 'W' : 'L';
+    }
+    case 'RB':
+    case 'RT': {
+      const [r, x] = k.side.split(':');
+      const res = h > a ? 'H' : h < a ? 'A' : 'D';
+      const second = k.market === 'RB' ? (h > 0 && a > 0) === (x === 'Y') : (h + a > COMBO_LINE) === (x === 'O');
+      return res === r && second ? 'W' : 'L';
+    }
   }
   throw new Error(`${key} is not settled by the score alone`);
 }
 
 /** Markets settled by the final score alone (the others need match stats). */
-export const isScoreKey = (key: string) => /^(1X2|OU|AH|BTTS|DC|CS|TT):/.test(key);
+export const isScoreKey = (key: string) => /^(1X2|OU|AH|BTTS|DC|CS|TT|DNB|WM|WTN|CLS|OE|EG|RB|RT):/.test(key);
 
 /** Markets added from the goals model when a price source does not have them. */
-export const MODEL_ONLY_MARKETS = ['DC', 'CS', 'TT'];
+export const MODEL_ONLY_MARKETS = ['DC', 'CS', 'TT', 'DNB', 'WM', 'WTN', 'CLS', 'OE', 'EG', 'RB', 'RT'];
 /** Bookmakers take a bigger margin on correct score. */
 export const CS_MARGIN = 0.18;
 export const TT_LINES = [0.5, 1.5, 2.5];
@@ -302,6 +354,23 @@ export function extraSelections(m: ScoreMatrix, margin: number): Selection[] {
       push(keyTT(team, line, 'U'), 1 - ov, margin * 1.1);
     }
   for (let h = 0; h <= 4; h++) for (let a = 0; a <= 4; a++) push(keyCS(h, a), m[h][a], Math.max(margin, CS_MARGIN));
+  // the rest straight from the score matrix; multi-way markets carry a bigger margin
+  const p = (key: string) => distribution(key, m).W;
+  {
+    // draw no bet: the stake comes back on a draw, so price on the decisive results only
+    const dec = o.H + o.A;
+    if (dec > 0.05) {
+      push('DNB:H', o.H / dec, margin);
+      push('DNB:A', o.A / dec, margin);
+    }
+  }
+  for (const s of ['H1', 'H2', 'H3', 'D', 'A1', 'A2', 'A3']) push(`WM:${s}`, p(`WM:${s}`), margin * 2);
+  for (const s of ['H', 'A']) push(`WTN:${s}`, p(`WTN:${s}`), margin * 1.5);
+  for (const s of ['H', 'A']) push(`CLS:${s}`, p(`CLS:${s}`), margin * 1.3);
+  for (const s of ['O', 'E']) push(`OE:${s}`, p(`OE:${s}`), margin);
+  for (let n = 0; n <= 6; n++) push(`EG:${n}`, p(`EG:${n}`), margin * 2);
+  for (const r of ['H', 'D', 'A']) for (const x of ['Y', 'N']) push(`RB:${r}:${x}`, p(`RB:${r}:${x}`), margin * 2);
+  for (const r of ['H', 'D', 'A']) for (const x of ['O', 'U']) push(`RT:${r}:${x}`, p(`RT:${r}:${x}`), margin * 2);
   return out;
 }
 
@@ -356,6 +425,9 @@ export function sortKeyValue(key: string): number {
     return h * 10 + a;
   }
   if (k.market === 'TT') return (k.team === 'H' ? 0 : 100) + k.line! * 10 + (k.side === 'O' ? 0 : 1);
+  if (k.market === 'WM') return ['H1', 'H2', 'H3', 'D', 'A1', 'A2', 'A3'].indexOf(k.side);
+  if (k.market === 'EG') return Number(k.side);
+  if (k.market === 'RB' || k.market === 'RT') return ['H', 'D', 'A'].indexOf(k.side[0]) * 2 + (/[YO]$/.test(k.side) ? 0 : 1);
   const sideOrder: Record<string, number> = { H: 0, D: 1, A: 2, O: 0, U: 1, Y: 0, N: 1 };
   if (k.market === 'AH') {
     const homeLine = k.side === 'H' ? k.line! : -k.line!;

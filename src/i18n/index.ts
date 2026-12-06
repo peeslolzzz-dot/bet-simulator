@@ -81,6 +81,28 @@ export function selLabel(t: T, key: string, home: string, away: string, lang: La
       return `${t('sel.cs')} ${k.side.replace('-', '–')}`;
     case 'TT':
       return `${k.team === 'H' ? home : away} ${k.side === 'O' ? t('sel.over').toLowerCase() : t('sel.under').toLowerCase()} ${dec(k.line!)} ${t('sel.goals')}`;
+    case 'DNB':
+      return `${k.side === 'H' ? home : away} (${t('market.DNB').toLowerCase()})`;
+    case 'WM': {
+      if (k.side === 'D') return t('sel.draw');
+      const n = Number(k.side.slice(1));
+      return `${k.side[0] === 'H' ? home : away} ${t('sel.byGoals', { n: n === 3 ? '3+' : String(n) })}`;
+    }
+    case 'WTN':
+      return `${k.side === 'H' ? home : away} ${t('sel.toNil')}`;
+    case 'CLS':
+      return `${k.side === 'H' ? home : away}: ${t('market.CLS').toLowerCase()}`;
+    case 'OE':
+      return `${t('sel.goals').replace(/^./, (c) => c.toUpperCase())}: ${k.side === 'O' ? t('sel.odd') : t('sel.even')}`;
+    case 'EG':
+      return `${k.side === '6' ? '6+' : k.side} ${t('sel.goals')}`;
+    case 'RB':
+    case 'RT': {
+      const [r, x] = k.side.split(':');
+      const who = r === 'H' ? home : r === 'A' ? away : t('sel.draw');
+      const second = k.market === 'RB' ? `${t('sel.btts').toLowerCase()}: ${x === 'Y' ? t('sel.yes').toLowerCase() : t('sel.no').toLowerCase()}` : `${x === 'O' ? t('sel.over').toLowerCase() : t('sel.under').toLowerCase()} ${dec(2.5)}`;
+      return `${who} & ${second}`;
+    }
     case 'SC':
       return t(`sel.sc${k.side}` as any, { name: player ?? '?' });
     case 'PC':
