@@ -354,7 +354,7 @@ function Analysis({ fx, now }: { fx: Fixture; now: number }) {
   useEffect(() => {
     let live = true;
     standingsFor(mode, fx.league, now).then((r) => live && setTable(r));
-    if (mode === 'demo') h2hFor(mode, settings, fx, now).then((r) => live && setH2h(r));
+    if (mode === 'demo' || fx.h2h) h2hFor(mode, settings, fx, now).then((r) => live && setH2h(r));
     return () => {
       live = false;
     };
@@ -363,7 +363,8 @@ function Analysis({ fx, now }: { fx: Fixture; now: number }) {
 
   const m = useMemo(() => (fx.model ? scoreMatrix(fx.model) : null), [fx.model]);
   const p = { H: fx.selections.find((s) => s.key === '1X2:H')?.fair, D: fx.selections.find((s) => s.key === '1X2:D')?.fair, A: fx.selections.find((s) => s.key === '1X2:A')?.fair };
-  const rows = table?.filter((r) => r.teamId === fx.home.id || r.teamId === fx.away.id || r.team === fx.home.name || r.team === fx.away.name) ?? [];
+  const ids = [fx.home.id, fx.away.id, ...(fx.ref?.fdH ? [`fd:${fx.ref.fdH}`, `fd:${fx.ref.fdA}`] : [])];
+  const rows = table?.filter((r) => ids.includes(r.teamId) || r.team === fx.home.name || r.team === fx.away.name) ?? [];
 
   const loadH2h = async () => {
     setH2hBusy(true);

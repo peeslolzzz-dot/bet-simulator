@@ -82,11 +82,28 @@ export interface RobotStatus {
   log: string[];
 }
 
+/** One row of a league table. */
+export interface TableRow {
+  rank: number;
+  teamId: string;
+  team: string;
+  played: number;
+  w: number;
+  d: number;
+  l: number;
+  gf: number;
+  ga: number;
+  pts: number;
+  form: string; // most recent last
+}
+
 export interface LiveData {
   version: number;
   generatedAt: number;
   fixtures: Fixture[];
   status: RobotStatus;
+  /** Current league tables from the free results data. */
+  tables?: Partial<Record<LeagueCode, TableRow[]>>;
 }
 
 export interface ApiResponse {
@@ -124,6 +141,45 @@ const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
 export function emptyState(now: number): RobotState {
   return { day: utcDay(now), oddsAt: {}, histCursor: {}, matches: {}, names: {} };
+}
+
+/** League table from results (3 points a win; points, goal difference, goals scored). */
+export function leagueTable(games: { h: string; a: string; hg: number; ag: number }[]): TableRow[] {
+  const rows = new Map<string, TableRow>();
+  const row = (t: string) => {
+    if (!rows.has(t)) rows.set(t, { rank: 0, teamId: `fd:${t}`, team: displayName(t), played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, form: '' });
+    return rows.get(t)!;
+  };
+  for (const g of games) {
+    const h = row(g.h),
+      a = row(g.a);
+    h.played++;
+    a.played++;
+    h.gf += g.hg;
+    h.ga += g.ag;
+    a.gf += g.ag;
+    a.ga += g.hg;
+    const r = g.hg > g.ag ? 'H' : g.hg < g.ag ? 'A' : 'D';
+    if (r === 'H') {
+      h.w++;
+      h.pts += 3;
+      a.l++;
+    } else if (r === 'A') {
+      a.w++;
+      a.pts += 3;
+      h.l++;
+    } else {
+      h.d++;
+      a.d++;
+      h.pts++;
+      a.pts++;
+    }
+    h.form = (h.form + (r === 'H' ? 'W' : r === 'D' ? 'D' : 'L')).slice(-5);
+    a.form = (a.form + (r === 'A' ? 'W' : r === 'D' ? 'D' : 'L')).slice(-5);
+  }
+  const out = [...rows.values()].sort((x, y) => y.pts - x.pts || y.gf - y.ga - (x.gf - x.ga) || y.gf - x.gf || x.team.localeCompare(y.team));
+  out.forEach((r, i) => (r.rank = i + 1));
+  return out;
 }
 
 // ---------- statistics from history ----------
@@ -764,6 +820,31 @@ export async function runRobot(opts: {
   }
   log(`Priced ${priced} upcoming matches (${withPlayers} with goalscorer markets)`);
 
+  // 5b. League tables and head-to-head from the free results data
+  const tables: Partial<Record<LeagueCode, TableRow[]>> = {};
+  if (st.open) {
+    for (const lg of LEAGUES) {
+      const dv = divOf(lg.code);
+      if (!dv) continue;
+      const y = new Date(now).getUTCFullYear();
+      const start = lg.season === 'calendar' ? Date.UTC(y, 0, 1) : Date.UTC(new Date(now).getUTCMonth() >= 6 ? y : y - 1, 6, 1);
+      const games = fdHist.filter((m) => m.dv === dv && m.t >= start && m.t <= now).sort((a, b) => a.t - b.t);
+      if (games.length < 10) continue;
+      tables[lg.code] = leagueTable(games);
+    }
+    const meetings = new Map<string, FdMatch[]>();
+    for (const m of fdHist) {
+      const k = [m.h, m.a].sort().join('|');
+      if (!meetings.has(k)) meetings.set(k, []);
+      meetings.get(k)!.push(m);
+    }
+    for (const f of fixtures.values()) {
+      if (f.status !== 'scheduled' || !f.ref?.fdH || !f.ref?.fdA) continue;
+      const list = (meetings.get([String(f.ref.fdH), String(f.ref.fdA)].sort().join('|')) ?? []).sort((a, b) => b.t - a.t).slice(0, 6);
+      if (list.length) fixtures.set(f.id, { ...f, h2h: list.map((m) => ({ date: m.t, home: displayName(m.h), away: displayName(m.a), hg: m.hg, ag: m.ag })) });
+    }
+  }
+
   // 6. Anything that has kicked off is closed for predictions
   for (const f of fixtures.values()) if (f.status === 'scheduled' && f.kickoff <= now) fixtures.set(f.id, { ...f, status: 'live', updatedAt: now });
 
@@ -780,6 +861,7 @@ export async function runRobot(opts: {
     generatedAt: now,
     fixtures: [...fixtures.values()].sort((a, b) => a.kickoff - b.kickoff),
     status,
+    ...(Object.keys(tables).length ? { tables } : {}),
   };
   return { data, state: st };
 }

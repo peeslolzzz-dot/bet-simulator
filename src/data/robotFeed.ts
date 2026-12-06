@@ -51,6 +51,7 @@ export async function refreshFromRobot(now: number): Promise<{ fixtures: number;
       }
     });
   }
+  if (data.tables) await kvSet('robot:tables', data.tables);
   const info: FeedInfo = { generatedAt: data.generatedAt, status: data.status, fixtures: data.fixtures.length, checkedAt: now };
   await kvSet('robot:info', info);
   return { fixtures: data.fixtures.length, withOdds: data.fixtures.filter((f) => f.status === 'scheduled' && f.selections.length).length, info };

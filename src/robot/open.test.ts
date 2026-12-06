@@ -176,6 +176,13 @@ describe('robot with only the free sources', () => {
     // a later fixture only FPL knows about, priced from ratings
     const later = data.fixtures.find((f) => f.home.name === 'Tottenham Hotspur' && f.away.name === 'Manchester City')!;
     expect(later.selections.find((s) => s.key === '1X2:H')?.src).toBe('model');
+    // league table and head-to-head from the season's results
+    const table = data.tables?.EPL ?? [];
+    expect(table.length).toBe(6);
+    expect(table[0].rank).toBe(1);
+    expect(table[0].pts).toBeGreaterThanOrEqual(table[5].pts);
+    expect(table.reduce((s, r) => s + r.w, 0)).toBe(table.reduce((s, r) => s + r.l, 0));
+    expect(fx.h2h?.length).toBeGreaterThan(0);
     expect(state.open!.seasons).toEqual([]); // last season's file is missing here; tried again next time
     expect(w.calls.some((u) => u.includes('/2526/E0.csv'))).toBe(true);
   });

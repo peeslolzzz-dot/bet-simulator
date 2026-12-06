@@ -83,6 +83,8 @@ export interface Fixture {
   players?: Player[];
   props?: PropModel;
   stats?: MatchStats;
+  /** Recent meetings of the two teams (newest first), when the data source has them. */
+  h2h?: { date: number; home: string; away: string; hg: number; ag: number }[];
   round?: string;
   ref?: Record<string, string | number>;
 }

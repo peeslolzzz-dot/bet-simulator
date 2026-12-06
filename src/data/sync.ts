@@ -143,11 +143,15 @@ async function housekeeping(now: number) {
 export async function standingsFor(profile: Profile, league: LeagueCode, now: number): Promise<StandingRow[] | null> {
   if (profile === 'demo') return demoStandings(league, now);
   const c = await kvGet<{ rows: StandingRow[] }>(`af:standings:${league}`);
-  return c?.rows ?? null;
+  if (c?.rows?.length) return c.rows;
+  // tables published by the data robot (free results data)
+  const t = await kvGet<Partial<Record<LeagueCode, StandingRow[]>>>('robot:tables');
+  return t?.[league] ?? null;
 }
 
 export async function h2hFor(profile: Profile, s: Settings, fx: Fixture, now: number): Promise<H2HRow[] | null> {
   if (profile === 'demo') return demoH2H(fx.league, fx.home.id, fx.away.id, now);
+  if (fx.h2h) return fx.h2h;
   if (fx.source !== 'apifootball' || !s.afKey) return null;
   return afH2H({ key: s.afKey, base: s.afBase }, fx.home.id, fx.away.id, now);
 }

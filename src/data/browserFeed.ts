@@ -172,11 +172,20 @@ async function storeFixtures(list: Fixture[]) {
           ? { ...f, status: old.status, score: old.score, stats: f.stats ?? old.stats }
           : { ...f, selections: f.selections.length || f.status !== 'scheduled' ? f.selections : (old?.selections ?? []) },
       );
-      // hide the same match from the published file, so it is listed once
+      // list the same match once: the published copy wins when it has Fantasy Premier League
+      // players (injury news, card markets); otherwise this browser's copy (first goalscorer)
       const twin = f.ref?.twin;
       if (typeof twin === 'string') {
         const t = await db.fixtures.get(twin);
-        if (t && t.ref?.hiddenBy !== f.id) await db.fixtures.put({ ...t, ref: { ...t.ref, hiddenBy: f.id } });
+        if (t?.players?.some((p) => p.id.startsWith('fpl:'))) {
+          const me = await db.fixtures.get(f.id);
+          if (me && me.ref?.hiddenBy !== twin) await db.fixtures.put({ ...me, ref: { ...me.ref, hiddenBy: twin } });
+          if (t.ref?.hiddenBy) {
+            const { hiddenBy: _drop, ...ref } = t.ref;
+            void _drop;
+            await db.fixtures.put({ ...t, ref });
+          }
+        } else if (t && t.ref?.hiddenBy !== f.id) await db.fixtures.put({ ...t, ref: { ...t.ref, hiddenBy: f.id } });
       }
     }
   });
