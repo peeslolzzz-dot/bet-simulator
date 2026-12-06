@@ -35,7 +35,7 @@ export function useFixtures(now: number): { list: Fixture[]; loading: boolean } 
         ? db.fixtures
             .where('kickoff')
             .above(minute * 60_000 - 6 * 3600_000)
-            .filter((f) => (provider === 'robot' ? (f.source === 'espn' || f.source === 'oddsapi' || f.source === 'fd') && !f.ref?.hiddenBy : f.source === sourceOf(provider)) && leagues.includes(f.league))
+            .filter((f) => (provider === 'robot' ? (f.source === 'espn' || f.source === 'oddsapi' || f.source === 'fd' || f.source === 'ls') && !f.ref?.hiddenBy : f.source === sourceOf(provider)) && leagues.includes(f.league))
             .sortBy('kickoff')
         : Promise.resolve([] as Fixture[]),
     [mode, provider, leagues.join(','), Math.floor(minute / 5)],

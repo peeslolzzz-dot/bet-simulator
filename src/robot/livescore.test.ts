@@ -190,7 +190,7 @@ describe('robot with LiveScore', () => {
     const fx = first.data.fixtures.find((f) => f.home.name === 'Lazio' && f.status === 'scheduled')!;
     expect(fx.ref?.ls).toBe('5000');
     const sel = (k: string) => fx.selections.find((s) => s.key === k);
-    expect(sel('1X2:H')!.src).toBe('market');
+    expect(sel('1X2:H')!.src).toBe('model');
     expect(sel('SC:ANY:ls:3110')).toBeDefined(); // Lazio's scorer
     expect(sel('SC:ANY:ls:3209')).toBeDefined(); // Atalanta's
     expect(sel('SC:FIRST:ls:3110')).toBeDefined(); // goal times known
@@ -217,6 +217,59 @@ describe('robot with LiveScore', () => {
     expect(evaluateProp('SC:ANY:ls:3212', done.stats)).toBe('V'); // on the bench, did not come on
     expect(evaluateProp('PC:ls:3105', done.stats)).toBe('W');
     expect(evaluateProp('COR:8.5:O', done.stats)).toBe('W');
-    expect(w2.calls.some((u) => u.includes('/scoreboard/soccer/5000'))).toBe(true);
+    // the result came from today's list (read every hour) or the match's scoreboard
+    expect(w2.calls.some((u) => u.includes('/scoreboard/soccer/5000') || u.includes('/date/soccer/'))).toBe(true);
+  });
+});
+
+describe('LiveScore fixtures and ratings', () => {
+  it('creates Champions League fixtures and prices them from results across leagues', async () => {
+    const T = Date.UTC(2026, 11, 6, 12);
+    const day = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+    const ev = (id: string, t: number, h: [string, string], a: [string, string], hg?: number, ag?: number) => ({
+      Eid: id,
+      Esd: new Date(t).toISOString().replace(/[-:T]/g, '').slice(0, 14),
+      Eps: hg === undefined ? 'NS' : 'FT',
+      T1: [{ Nm: h[0], ID: h[1] }],
+      T2: [{ Nm: a[0], ID: a[1] }],
+      ...(hg === undefined ? {} : { Tr1: String(hg), Tr2: String(ag) }),
+    });
+    const strong: [string, string] = ['Strong FC', '1'],
+      weak: [string, string] = ['Weak FC', '2'];
+    const lists = new Map<string, any[]>();
+    const add = (t: number, stage: [string, string], e: any) => {
+      const k = day(t) + stage.join('/');
+      lists.set(k, [...(lists.get(k) ?? []), e]);
+    };
+    // Strong FC wins in Portugal and in Europe; Weak FC loses in Belgium
+    for (let i = 1; i <= 12; i++) {
+      add(T - i * 4 * D, ['portugal', 'primeira-liga'], ev(`p${i}`, T - i * 4 * D, strong, [`P${i}`, `p${i}`], i % 3 ? 2 : 1, 1));
+      add(T - i * 4 * D, ['belgium', 'belgian-pro-league-2025'], ev(`b${i}`, T - i * 4 * D, [`B${i}`, `b${i}`], weak, i % 3 ? 1 : 0, i % 4 ? 0 : 1));
+    }
+    add(T - 20 * D, ['europa-league', 'league-stage'], ev('e1', T - 20 * D, strong, ['B1', 'b1'], 2, 0));
+    add(T - 21 * D, ['europa-league', 'league-stage'], ev('e2', T - 21 * D, ['P1', 'p1'], weak, 1, 0));
+    add(T + 2 * D, ['champions-league', 'league-stage'], ev('ucl1', T + 2 * D, strong, weak));
+    const http = async (url: string) => {
+      const m = url.match(/\/date\/soccer\/(\d{8})\//);
+      if (!m) throw new Error('HTTP 404');
+      const Stages = [...lists.entries()].filter(([k]) => k.startsWith(m[1])).map(([k, Events]) => ({ Ccd: k.slice(8).split('/')[0], Scd: k.slice(8).split('/')[1], Events }));
+      return JSON.stringify({ Stages });
+    };
+    let prev: any = null,
+      state: any = null;
+    // a few runs to read the past days
+    for (let r = 0; r < 6; r++) {
+      const out = await runRobot({ prev, prevState: state, now: T + r * 60_000, get: noKey, espn: espnDown, http });
+      prev = out.data;
+      state = out.state;
+    }
+    const fx = (prev.fixtures as any[]).find((f) => f.id === "ls:ucl1");
+    expect(fx).toBeDefined();
+    expect(fx.league).toBe('UCL');
+    const home = fx.selections.find((s: any) => s.key === '1X2:H');
+    expect(home.src).toBe('model');
+    const away = fx.selections.find((s: any) => s.key === '1X2:A');
+    expect(home.odds).toBeLessThan(2);
+    expect(away.odds).toBeGreaterThan(home.odds * 2);
   });
 });

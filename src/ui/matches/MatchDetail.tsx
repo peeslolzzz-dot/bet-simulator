@@ -178,11 +178,6 @@ function Markets({ fx }: { fx: Fixture }) {
       {fx.selections.some((s) => isPropKey(s.key)) && (
         <p className="text-xs text-muted">{t('detail.propsNote')}</p>
       )}
-      {fx.selections.some((s) => s.src === 'model') && (
-        <p className="flex items-center gap-2 text-xs text-muted">
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-info" /> {t('detail.modelBadge')}
-        </p>
-      )}
     </div>
   );
 }

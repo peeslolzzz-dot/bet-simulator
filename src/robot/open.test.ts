@@ -160,7 +160,7 @@ describe('robot with only the free sources', () => {
     expect(fx).toBeDefined();
     expect(fx.source).toBe('fd');
     const sel = (k: string) => fx.selections.find((s) => s.key === k);
-    expect(sel('1X2:H')!.src).toBe('market');
+    expect(sel('1X2:H')!.src).toBe('model');
     expect(fx.selections.some((s) => s.key.startsWith('COR:'))).toBe(true);
     expect(fx.selections.some((s) => s.key.startsWith('CRD:'))).toBe(true);
     expect(sel('SC:ANY:fpl:1')).toBeDefined();

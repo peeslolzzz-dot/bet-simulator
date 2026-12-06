@@ -21,7 +21,7 @@ import { applyOaScore, parseOaEvent } from '../data/oddsParse';
 import { nameSim, parseEvent, parseSummary, type EspnEvent } from './espn';
 import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMatch, type HttpGet, type OpenData, type OpenState } from './open';
 import { findBbcEvent } from './bbc';
-import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsScoreboard, type LsEvent } from './livescore';
+import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
 import { expectedGoals, fitRatings } from './ratings';
 
 export const DATA_VERSION = 2;
@@ -32,6 +32,12 @@ const KEEP_MS = 21 * D;
 const HISTORY_MS = 330 * D;
 /** Margin on match odds priced from ratings (no bookmaker prices). */
 const MODEL_MARGIN = 0.06;
+/**
+ * Every price is made by the app itself, from its own team ratings. Bookmaker prices (The Odds
+ * API, football-data.co.uk's odds columns) are no longer read, so nothing depends on a key, a
+ * quota or another site's prices.
+ */
+const BOOKMAKER_PRICES = false;
 /** Bookmaker prices are used for this long after they were fetched. */
 const MARKET_ODDS_MAX_AGE = 3 * D;
 const SUMMARIES_PER_RUN = 120;
@@ -85,6 +91,8 @@ export interface LsState {
   /** The next past day to read for the player history (going back in time). */
   back?: number;
   queue: Record<string, LsQueued>;
+  /** Results from the covered and the rating leagues (a year), for the team ratings. */
+  res?: Record<string, LsResult>;
 }
 
 export interface RobotStatus {
@@ -504,14 +512,14 @@ export async function runRobot(opts: {
   // 4. Bookmaker prices (optional key). If the match feed is unavailable, The Odds API also
   //    supplies the fixtures and results ("standalone"), so live mode keeps working. Leagues
   //    with free bookmaker prices (football-data.co.uk) do not use credits for prices.
-  if (key) {
+  if (key && BOOKMAKER_PRICES) {
     try {
       await oddsApi();
     } catch (e: any) {
       status.oddsError = e?.message ?? String(e);
       log(`Odds: ${status.oddsError}`);
     }
-  } else log('No ODDS_API_KEY: match odds are calculated from team ratings.');
+  } else log('Match odds are calculated by the app from its own team ratings.');
 
   // fixtures published by another robot run (used when this runs in the browser): link the same
   // match from both sources, and use its bookmaker prices when they are newer
@@ -520,7 +528,7 @@ export async function runRobot(opts: {
     const target = matchFixture(m.league, m.kickoff, m.home.name, m.away.name);
     if (!target) continue;
     const at = Number(m.ref?.marketAt ?? m.oddsUpdatedAt ?? 0);
-    const usable = m.selections.some((x) => x.src === 'market') && !!m.model && now - at <= MARKET_ODDS_MAX_AGE && Number(target.ref?.marketAt ?? 0) < at;
+    const usable = BOOKMAKER_PRICES && m.selections.some((x) => x.src === 'market') && !!m.model && now - at <= MARKET_ODDS_MAX_AGE && Number(target.ref?.marketAt ?? 0) < at;
     // keep the published copy's links to the results data (table, head-to-head)
     const links = { ...(m.ref?.fdH ? { fdH: m.ref.fdH, fdA: m.ref.fdA! } : {}), ...(m.ref?.fdDiv ? { fdDiv: m.ref.fdDiv } : {}) };
     if (!usable) {
@@ -547,10 +555,15 @@ export async function runRobot(opts: {
    * player history behind goalscorer and card prices).
    */
   async function liveScore(http: HttpGet) {
-    const ls: LsState = { days: { ...(st.ls?.days ?? {}) }, back: st.ls?.back, queue: { ...(st.ls?.queue ?? {}) } };
+    const ls: LsState = { days: { ...(st.ls?.days ?? {}) }, back: st.ls?.back, queue: { ...(st.ls?.queue ?? {}) }, res: { ...(st.ls?.res ?? {}) } };
     st.ls = ls;
+    const res = ls.res!;
     const json = async (url: string) => JSON.parse(await http(url));
+    /** Match details (players, corners, cards) are loaded for this many days back... */
     const HIST_DAYS = 75;
+    /** ...and results for the team ratings for this many. */
+    const RATING_DAYS = 365;
+    let created = 0;
     let lists = 0,
       boards = 0,
       details = 0,
@@ -574,6 +587,26 @@ export async function runRobot(opts: {
       else if ((e.status === 'postponed' || e.status === 'cancelled' || e.status === 'abandoned') && (f.status === 'scheduled' || f.status === 'live'))
         fixtures.set(f.id, { ...f, status: e.status, selections: [], updatedAt: now });
     };
+    // a covered match no other source listed (the Champions League, or when the others are down)
+    const createFrom = (e: LsEvent) => {
+      if (e.kickoff <= now || e.kickoff > now + 8 * D || !e.hid || !e.aid) return;
+      if ([...fixtures.values()].some((x) => x.ref?.ls === e.id)) return;
+      const f: Fixture = {
+        id: `ls:${e.id}`,
+        source: 'ls',
+        league: e.league,
+        kickoff: e.kickoff,
+        home: { id: `lst:${e.hid}`, name: e.home },
+        away: { id: `lst:${e.aid}`, name: e.away },
+        status: 'scheduled',
+        selections: [],
+        updatedAt: now,
+        ref: { ls: e.id, lsH: e.hid, lsA: e.aid },
+      };
+      fixtures.set(f.id, f);
+      if (!status.activeLeagues.includes(e.league)) status.activeLeagues.push(e.league);
+      created++;
+    };
     const link = (events: LsEvent[]) => {
       for (const f of fixtures.values()) {
         if (f.ref?.ls || Math.abs(f.kickoff - now) > 9 * D) continue;
@@ -584,9 +617,17 @@ export async function runRobot(opts: {
       }
     };
 
-    // 1. Day lists: days with fixtures not yet linked (every 6 hours; today every hour), and the
-    //    past days for the player history (a few per run until 75 days are covered)
+    // 1. Day lists: the coming week (fixtures; every 6 hours, today every hour), days with
+    //    fixtures not yet linked, and the past days for the results and player history (a few per
+    //    run until a year is covered)
     const days = new Set<number>();
+    {
+      const t0 = Date.parse(new Date(now).toISOString().slice(0, 10));
+      for (let i = 0; i <= 7; i++) {
+        const d0 = t0 + i * D;
+        if (now - (ls.days[lsDay(d0)] ?? 0) > (i === 0 ? H : 6 * H)) days.add(d0);
+      }
+    }
     for (const f of fixtures.values()) {
       if (f.ref?.ls || f.kickoff < now - 2 * D || f.kickoff > now + 8 * D) continue;
       const d0 = Date.parse(new Date(f.kickoff).toISOString().slice(0, 10));
@@ -596,19 +637,23 @@ export async function runRobot(opts: {
     const today = Date.parse(new Date(now).toISOString().slice(0, 10));
     if (now - (ls.days[lsDay(today - D)] ?? 0) > 3 * H) days.add(today - D); // late results of yesterday
     let back = ls.back ?? today - D;
-    for (let i = 0; i < 6 && back > today - HIST_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
+    for (let i = 0; i < 10 && back > today - RATING_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
     ls.back = back;
-    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 12)) {
-      const events = parseLsDay(await json(lsDayUrl(d0)));
+    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 22)) {
+      const j = await json(lsDayUrl(d0));
+      const events = parseLsDay(j);
+      Object.assign(res, parseLsResults(j));
       ls.days[lsDay(d0)] = now;
       lists++;
       link(events);
       for (const e of events) {
         apply(e);
         if (e.status === 'finished') queue(e);
+        else if (e.status === 'scheduled') createFrom(e);
       }
     }
-    for (const k of Object.keys(ls.days)) if (Date.parse(`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6)}`) < today - (HIST_DAYS + 5) * D) delete ls.days[k];
+    for (const k of Object.keys(ls.days)) if (Date.parse(`${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6)}`) < today - (RATING_DAYS + 5) * D) delete ls.days[k];
+    for (const [id, r] of Object.entries(res)) if (r[0] < now - (RATING_DAYS + 5) * D) delete res[id];
 
     // 2. Matches that should be over: ask their scoreboards (small) until the result is in
     const over = [...fixtures.values()].filter((f) => f.ref?.ls && open(f) && now > f.kickoff + 100 * 60_000 && now < f.kickoff + 4 * D);
@@ -678,6 +723,7 @@ export async function runRobot(opts: {
         },
       });
     }
+    log(`LiveScore: ${created} new fixtures, ${Object.keys(res).length} results for the ratings`);
     log(`LiveScore: ${lists} day lists, ${linked} fixtures linked, ${boards} scoreboards, ${details} match details, ${results} new results; ${Object.keys(ls.queue).length} matches waiting`);
   }
 
@@ -736,7 +782,7 @@ export async function runRobot(opts: {
         f = create(league, u.dv, u.t, u.h, u.a);
         created++;
       }
-      if (f.status !== 'scheduled' || !u.priced.selections.length || !u.priced.model) continue;
+      if (!BOOKMAKER_PRICES || f.status !== 'scheduled' || !u.priced.selections.length || !u.priced.model) continue;
       const fresherOa = f.ref?.marketSrc === 'oa' && now - Number(f.ref?.marketAt ?? 0) < 12 * H;
       if (fresherOa) continue;
       const main = u.priced.selections.filter((x) => isScoreKey(x.key));
@@ -969,11 +1015,19 @@ export async function runRobot(opts: {
   const fdStats = {
     matches: Object.fromEntries(fdHist.map((m, i) => [String(i), { lg: m.dv, t: m.t, h: `fd:${m.h}`, a: `fd:${m.a}`, hg: m.hg, ag: m.ag, st: { c: m.c, k: m.k, p: [] } } as HistMatch])),
   } as unknown as RobotState;
+  // the same from LiveScore's year of results: covered leagues, other top divisions and the
+  // European cups, which put teams from different countries on one scale (Champions League)
+  const lsRatings = fitRatings(
+    Object.values(st.ls?.res ?? {})
+      .filter((r) => now - r[0] < HISTORY_MS)
+      .map((r) => ({ h: `lst:${r[1]}`, a: `lst:${r[2]}`, hg: r[3], ag: r[4], t: r[0] })),
+    now,
+  );
   let priced = 0,
     withPlayers = 0;
   for (const f of fixtures.values()) {
     if (f.status !== 'scheduled' || f.kickoff <= now || f.kickoff > now + 8 * D) continue;
-    const marketAt = Number(f.ref?.marketAt ?? 0);
+    const marketAt = BOOKMAKER_PRICES ? Number(f.ref?.marketAt ?? 0) : 0;
     let main: Selection[];
     let model = f.model;
     if (marketAt && now - marketAt < MARKET_ODDS_MAX_AGE && model) {
@@ -983,7 +1037,16 @@ export async function runRobot(opts: {
     } else {
       const fdH = f.ref?.fdH,
         fdA = f.ref?.fdA;
-      const xg = (fdH && fdA && f.ref?.fdDiv ? expectedGoals(fdRatings, `fd:${fdH}`, `fd:${fdA}`) : null) ?? expectedGoals(ratings, f.home.id, f.away.id);
+      const lsXg = f.ref?.lsH && f.ref?.lsA ? expectedGoals(lsRatings, `lst:${f.ref.lsH}`, `lst:${f.ref.lsA}`, 5) : null;
+      const fdXg = fdH && fdA && f.ref?.fdDiv ? expectedGoals(fdRatings, `fd:${fdH}`, `fd:${fdA}`) : null;
+      // a league match: football-data.co.uk's ratings (goals and expected goals) and LiveScore's
+      // when both exist; a cup match between leagues: LiveScore's (one scale for all leagues)
+      const xg =
+        f.league === 'UCL'
+          ? (lsXg ?? expectedGoals(ratings, f.home.id, f.away.id))
+          : fdXg && lsXg
+            ? { lh: Math.sqrt(fdXg.lh * lsXg.lh), la: Math.sqrt(fdXg.la * lsXg.la) }
+            : (fdXg ?? lsXg ?? expectedGoals(ratings, f.home.id, f.away.id));
       if (!xg) {
         // no ratings (e.g. fixtures from The Odds API): keep any bookmaker prices it has
         if (!marketAt) fixtures.set(f.id, { ...f, selections: [] });

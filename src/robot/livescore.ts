@@ -81,6 +81,53 @@ function toEvent(e: any, league: LeagueCode): LsEvent | null {
   return ev;
 }
 
+/**
+ * Leagues whose results feed the team ratings, beyond the covered ones: the other top European
+ * divisions, the English Championship and the three European cups. The cups link the leagues,
+ * so a Champions League match between teams from two countries is priced on one scale.
+ */
+const RATING_STAGE = new RegExp(
+  '^(' +
+    [
+      'england/championship',
+      'france/ligue-1',
+      'portugal/primeira-liga',
+      'netherlands/eredivisie',
+      'belgium/belgian-pro-league.*',
+      'scotland/scotland-premiership',
+      'turkey/super-lig',
+      'austria/bundesliga',
+      'switzerland/super-league',
+      'greece/super-league',
+      'denmark/superliga',
+      'czech-republic/1st-league',
+      'sweden/allsvenskan',
+      'spain/laliga-2',
+      'italy/serie-b',
+      'germany/2-bundesliga',
+      '(europa-league|conference-league)/.*',
+    ].join('|') +
+    ')$',
+);
+
+/** A finished regular-time result for the ratings: [kick-off, home id, away id, home goals, away goals]. */
+export type LsResult = [number, string, string, number, number];
+
+/** Finished matches in a day's list from the covered and the rating leagues. */
+export function parseLsResults(json: any): Record<string, LsResult> {
+  const out: Record<string, LsResult> = {};
+  for (const s of json?.Stages ?? []) {
+    const stage = `${s?.Ccd}/${s?.Scd}`;
+    if (!lsLeague(s?.Ccd, s?.Scd) && !RATING_STAGE.test(stage)) continue;
+    if (/qualif/.test(String(s?.Scd))) continue;
+    for (const e of s?.Events ?? []) {
+      const ev = toEvent(e, 'UCL');
+      if (ev?.status === 'finished' && ev.score && ev.hid && ev.aid) out[ev.id] = [ev.kickoff, ev.hid, ev.aid, ev.score.home, ev.score.away];
+    }
+  }
+  return out;
+}
+
 /** Matches of the covered leagues in one day's list. */
 export function parseLsDay(json: any): LsEvent[] {
   const out: LsEvent[] = [];

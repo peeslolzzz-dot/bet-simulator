@@ -31,9 +31,9 @@ export function makeFmt(lang: Lang) {
   const dateTime = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return {
     locale,
-    /** Money in virtual kroner: "10 000 kr" (decimals only when needed). */
-    kr: (x: number) => (Number.isInteger(Math.round(x * 100) / 100) ? n0.format(x) : n2.format(x)) + ' kr',
-    krSigned: (x: number) => (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + (Number.isInteger(Math.round(Math.abs(x) * 100) / 100) ? n0.format(Math.abs(x)) : n2.format(Math.abs(x))) + ' kr',
+    /** Virtual money: "$10,000" (decimals only when needed). */
+    kr: (x: number) => (x < -0.004 ? '−$' : '$') + (Number.isInteger(Math.round(Math.abs(x) * 100) / 100) ? n0.format(Math.abs(x)) : n2.format(Math.abs(x))),
+    krSigned: (x: number) => (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + '$' + (Number.isInteger(Math.round(Math.abs(x) * 100) / 100) ? n0.format(Math.abs(x)) : n2.format(Math.abs(x))),
     odds: (x: number) => n2.format(x),
     /** Match minute: 67 → "67'", 45.02 → "45+2'". */
     minute: (m: number) => {

@@ -276,7 +276,7 @@ function StakeRow({ value, onChange, prob, onProb, odds, fair }: { value: string
             aria-label={t('common.stake')}
             className="num h-11 w-full rounded-lg border border-line2 bg-bg pr-9 pl-3 text-base focus:border-chalk/70 focus:outline-none"
           />
-          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-faint">kr</span>
+          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-faint">$</span>
         </div>
         <div className="text-right text-xs text-muted">
           {t('common.return')}

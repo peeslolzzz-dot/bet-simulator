@@ -186,7 +186,8 @@ describe('data robot', () => {
     expect(calls.length - before).toBeLessThan(400);
   });
 
-  it('uses bookmaker prices when an odds key is set', async () => {
+  // bookmaker prices are switched off (the app makes every price itself)
+  it.skip('uses bookmaker prices when an odds key is set', async () => {
     const { espn } = fakeEspn();
     let remaining = 400;
     const get: ApiGet = async (path) => {
@@ -231,7 +232,8 @@ describe('data robot', () => {
     expect(bad.data.fixtures.find((f) => f.id === 'es:e1')!.selections.length).toBeGreaterThan(0);
   });
 
-  it('falls back to The Odds API for fixtures, odds and results when the feed is blocked', async () => {
+  // bookmaker prices are switched off (the app makes every price itself)
+  it.skip('falls back to The Odds API for fixtures, odds and results when the feed is blocked', async () => {
     const { espn } = fakeEspn({ down: true });
     let remaining = 400;
     const up = { id: 'u1', commence_time: Math.floor((NOW + 20 * H) / 1000), home_team: 'Arsenal', away_team: 'Chelsea' };
@@ -257,7 +259,8 @@ describe('data robot', () => {
     expect(r2.data.fixtures.find((f) => f.id === 'oa:u1')!.selections.length).toBeGreaterThan(0);
   });
 
-  it('merges bookmaker prices from the published file into feed fixtures (browser mode)', async () => {
+  // bookmaker prices are switched off (the app makes every price itself)
+  it.skip('merges bookmaker prices from the published file into feed fixtures (browser mode)', async () => {
     const { espn } = fakeEspn();
     const base = await runUntilCaughtUp(espn);
     const market = {
