@@ -10,17 +10,23 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          S=https://www.thesportsdb.com/api/v1/json/123
-          get sdb_past_bl.json "$S/eventspastleague.php?id=4331"
-          get sdb_past_epl.json "$S/eventspastleague.php?id=4328"
-          get sdb_next_bl.json "$S/eventsnextleague.php?id=4331"
-          get sdb_season_bl.json "$S/eventsseason.php?id=4331&s=2026-2027"
-          eid=$(python3 -c "import json;print(json.load(open('sdb_past_bl.json'))['events'][0]['idEvent'])" 2>/dev/null || echo 0)
-          echo "event $eid" >> status.txt
-          get sdb_lineup.json "$S/lookuplineup.php?id=$eid"
-          get sdb_timeline.json "$S/lookuptimeline.php?id=$eid"
-          get sdb_stats.json "$S/lookupeventstats.php?id=$eid"
-          get sdb_event.json "$S/lookupevent.php?id=$eid"
+          D=$(date -u +%Y%m%d); DD=$(date -u +%F)
+          get ls_day.json "https://prod-public-api.livescore.com/v1/api/app/date/soccer/$D/0?MD=1"
+          eid=$(python3 -c "
+          import json;d=json.load(open('ls_day.json'))
+          for s in d.get('Stages',[]):
+            if s.get('Cnm')=='England' and s.get('Snm')=='Premier League':
+              ev=[e for e in s['Events'] if e.get('Eps')=='FT'] or s['Events']; print(ev[0]['Eid']); break
+          " 2>/dev/null || echo 0)
+          echo "ls event $eid" >> status.txt
+          get ls_scoreboard.json "https://prod-public-api.livescore.com/v1/api/app/scoreboard/soccer/$eid?MD=1"
+          get ls_incidents.json "https://prod-public-api.livescore.com/v1/api/app/incidents/soccer/$eid?MD=1"
+          get ls_lineups.json "https://prod-public-api.livescore.com/v1/api/app/lineups/soccer/$eid?MD=1"
+          get ls_stats.json "https://prod-public-api.livescore.com/v1/api/app/statistics/soccer/$eid?MD=1"
+          get bbc.json "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?selectedEndDate=$DD&selectedStartDate=$DD&todayDate=$DD&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament-collection%3Acollated&useSdApi=false"
+          get fotmob.json "https://www.fotmob.com/api/data/matches?date=$D"
+          get sofa.json "https://api.sofascore.com/api/v1/sport/football/scheduled-events/$DD"
+          get oldb_now.json "https://api.openligadb.de/getmatchdata/bl1"
       - name: Save to the probe-data branch
         run: |
           cd out
