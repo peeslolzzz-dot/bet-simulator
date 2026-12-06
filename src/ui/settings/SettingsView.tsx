@@ -225,6 +225,11 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
                 GamblingTherapy.org <ExternalLink size={13} />
               </a>
             </p>
+            <p className="mt-3 text-sm">
+              <a href="privacy.html" className="text-muted underline underline-offset-2 hover:text-ink">
+                {t('settings.privacy')}
+              </a>
+            </p>
             <p className="num mt-3 text-xs text-faint">Pitchwise v1.0 · {betCount}</p>
           </Card>
         </div>
