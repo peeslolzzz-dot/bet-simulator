@@ -32,6 +32,9 @@ export interface Settings {
   leagues: LeagueCode[];
   refreshHours: number;
   demoOffset: number;
+  /** Favourite teams, by name. */
+  favs: string[];
+  toggleFav: (team: string) => void;
   limits: Limits;
   pendingLimits: Partial<Record<LimitKey, { value: number | null; at: number }>>;
   resetRequestedAt: number | null;
@@ -56,6 +59,11 @@ export const useSettings = create<Settings>()(
       leagues: LEAGUES.map((l) => l.code),
       refreshHours: 6,
       demoOffset: 0,
+      favs: [],
+      toggleFav: (team) => {
+        const favs = get().favs;
+        set({ favs: favs.includes(team) ? favs.filter((x) => x !== team) : [...favs, team].sort((a, b) => a.localeCompare(b)) });
+      },
       limits: { betsPerDay: null, stakePerDay: null, stakePerBet: null, minutesPerDay: null },
       pendingLimits: {},
       resetRequestedAt: null,
@@ -87,16 +95,21 @@ export const useSettings = create<Settings>()(
     }),
     {
       name: 'pitchwise-settings',
-      version: 3,
+      version: 4,
       // v3: the app makes every price itself; the key-based sources are gone
+      // v4: practice mode is gone; only real matches
       migrate: (old: any) => {
-        if (old) old.provider = 'robot';
+        if (old) {
+          old.provider = 'robot';
+          old.mode = 'live';
+          old.demoOffset = 0;
+        }
         return old;
       },
     },
   ),
 );
 
-export function nowFor(mode: Profile, demoOffset: number): number {
-  return mode === 'demo' ? Date.now() + demoOffset : Date.now();
+export function nowFor(_mode?: Profile, _offset?: number): number {
+  return Date.now();
 }

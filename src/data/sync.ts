@@ -7,7 +7,7 @@ import type { Bet, BetLeg, Fixture, LeagueCode, LedgerEntry, Profile } from '../
 import type { Limits, Settings } from '../state/settings';
 import { afH2H, fetchAfResults, refreshApiFootball } from './apiFootball';
 import { db, kvGet, kvSet } from './db';
-import { demoFixtureById, demoH2H, demoStandings, type H2HRow, type StandingRow } from './demo/generator';
+import type { H2HRow, StandingRow } from './demo/generator';
 import { fetchOaScores, refreshOddsApi } from './oddsApi';
 import { refreshFromRobot } from './robotFeed';
 import { ROBOT_REFRESH_MS } from '../state/settings';
@@ -37,17 +37,10 @@ export async function getBalance(profile: Profile): Promise<number> {
 }
 
 // ---------- fixtures ----------
-export async function fixtureMap(profile: Profile, ids: string[], now: number): Promise<Map<string, Fixture>> {
+export async function fixtureMap(_profile: Profile, ids: string[], _now?: number): Promise<Map<string, Fixture>> {
   const map = new Map<string, Fixture>();
-  if (profile === 'demo') {
-    for (const id of ids) {
-      const f = demoFixtureById(id, now);
-      if (f) map.set(id, f);
-    }
-  } else {
-    const rows = await db.fixtures.bulkGet(ids);
-    rows.forEach((f) => f && map.set(f.id, f));
-  }
+  const rows = await db.fixtures.bulkGet(ids);
+  rows.forEach((f) => f && map.set(f.id, f));
   return map;
 }
 
@@ -140,8 +133,7 @@ async function housekeeping(now: number) {
 }
 
 // ---------- analysis ----------
-export async function standingsFor(profile: Profile, league: LeagueCode, now: number): Promise<StandingRow[] | null> {
-  if (profile === 'demo') return demoStandings(league, now);
+export async function standingsFor(_profile: Profile, league: LeagueCode, _now?: number): Promise<StandingRow[] | null> {
   const c = await kvGet<{ rows: StandingRow[] }>(`af:standings:${league}`);
   if (c?.rows?.length) return c.rows;
   // tables published by the data robot (free results data)
@@ -149,8 +141,7 @@ export async function standingsFor(profile: Profile, league: LeagueCode, now: nu
   return t?.[league] ?? null;
 }
 
-export async function h2hFor(profile: Profile, s: Settings, fx: Fixture, now: number): Promise<H2HRow[] | null> {
-  if (profile === 'demo') return demoH2H(fx.league, fx.home.id, fx.away.id, now);
+export async function h2hFor(_profile: Profile, s: Settings, fx: Fixture, now: number): Promise<H2HRow[] | null> {
   if (fx.h2h) return fx.h2h;
   if (fx.source !== 'apifootball' || !s.afKey) return null;
   return afH2H({ key: s.afKey, base: s.afBase }, fx.home.id, fx.away.id, now);

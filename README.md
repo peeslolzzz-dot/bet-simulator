@@ -25,9 +25,9 @@ A risk-free alternative to sports betting. You predict real football matches wit
 - **English and Norwegian.**
 - **All data stays on the device** (IndexedDB), with backup export/import.
 
-## Real matches and practice mode
+## Real matches only
 
-**Real matches** is the default: real fixtures, live in-play prices and results, with nothing to set up. **Practice** mode (Settings) shows fictional matches with simulated results and its own separate balance, plus a "skip ahead 1 day" button.
+Real fixtures, live in-play prices and results, with nothing to set up.
 
 ### Where the data comes from (all free, no key, no account)
 
@@ -89,7 +89,7 @@ If the site does not appear, check **Settings → Pages**: the source should be 
 
 ```
 src/core/      odds model (Dixon–Coles), markets, Bet Builder pricing, settlement, bankroll, stats (unit-tested)
-src/data/      practice-mode generator, robot feed, live scores (BBC), storage, background services
+src/data/      robot feed, live scores (BBC), storage, background services
 src/robot/     the data robot: free sources (football-data.co.uk, Fantasy Premier League, LiveScore, BBC Sport scores, ESPN), team ratings, player and corner/card stats (unit-tested)
 src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
@@ -100,4 +100,4 @@ src/i18n/      English and Norwegian
 
 ## Help
 
-If gambling causes problems for you or someone close to you, free and anonymous help is available from Hjelpelinjen: <https://hjelpelinjen.no>.
+If gambling causes problems for you or someone close to you, free, confidential help is available worldwide from Gambling Therapy: <https://www.gamblingtherapy.org/>.

@@ -92,16 +92,19 @@ export const keyTT = (team: 'H' | 'A', line: number, s: 'O' | 'U') => `TT:${team
 export const COMBO_LINE = 2.5;
 
 /** Group id: selections in the same group are mutually exclusive outcomes of one market. */
+/**
+ * Selections in the same group cannot share a Bet Builder: one line per total (goals, team goals,
+ * corners, cards), one handicap, one goalscorer pick per player, one pick per other market.
+ * Lines of one total never add up to anything a single line could not say, and two of them
+ * (Over 8.5 and Under 7.5 corners) can contradict each other.
+ */
 export function groupOf(key: string): string {
   const k = parseKey(key);
-  if (k.market === 'OU') return `OU:${k.line}`;
-  if (k.market === 'TT') return `TT:${k.team}:${k.line}`;
+  if (k.market === 'TT') return `TT:${k.team}`;
   if (k.market === 'CLS') return `CLS:${k.side}`;
-  if (k.market === 'AH') return `AH:${fmtLine(k.side === 'H' ? k.line! : -k.line!)}`;
-  // one goalscorer selection per player; one selection per corner / card line
   if (k.market === 'SC') return `SC:${k.player}`;
   if (k.market === 'PC') return `PC:${k.player}`;
-  if (k.market === 'COR' || k.market === 'CRD') return k.line === undefined ? `${k.market}:MOST` : `${k.market}:${k.line}`;
+  if (k.market === 'COR' || k.market === 'CRD') return k.line === undefined ? `${k.market}:MOST` : `${k.market}:T`;
   return k.market;
 }
 

@@ -1,3 +1,4 @@
+import { Star } from 'lucide-react';
 import { isPropKey } from '../../core/props';
 import { useEffect, useMemo, useState } from 'react';
 import { priceBuilder, builderSupports } from '../../core/builder';
@@ -18,6 +19,10 @@ export function MatchDetail({ fx, now }: { fx: Fixture; now: number }) {
   const [tab, setTab] = useState<'markets' | 'analysis'>('markets');
   return (
     <div className="border-t border-line bg-bg/40 px-3 pt-3 pb-4 sm:px-4">
+      <div className="mb-3 flex flex-wrap gap-2">
+        <FavButton team={fx.home.name} />
+        <FavButton team={fx.away.name} />
+      </div>
       <Segmented
         value={tab}
         onChange={setTab}
@@ -29,6 +34,26 @@ export function MatchDetail({ fx, now }: { fx: Fixture; now: number }) {
       />
       {tab === 'markets' ? <Markets fx={fx} /> : <Analysis fx={fx} now={now} />}
     </div>
+  );
+}
+
+export function FavButton({ team }: { team: string }) {
+  const { t } = useI18n();
+  const on = useSettings((s) => s.favs.includes(team));
+  const toggle = useSettings((s) => s.toggleFav);
+  return (
+    <button
+      onClick={() => toggle(team)}
+      aria-pressed={on}
+      className={cx(
+        'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-sm font-medium',
+        on ? 'border-warn/50 bg-warn/10 text-ink' : 'border-line text-muted hover:text-ink',
+      )}
+      title={on ? t('fav.remove') : t('fav.add')}
+    >
+      <Star size={15} className={on ? 'fill-warn text-warn' : ''} />
+      <span className="truncate">{team}</span>
+    </button>
   );
 }
 

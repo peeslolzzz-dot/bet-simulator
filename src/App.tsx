@@ -12,7 +12,7 @@ import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
 import { useSlip } from './state/slip';
 import { ActiveView, HistoryView } from './ui/bets/BetsViews';
 import { useBalance, useBets, useFixtureLookup, useFixtures, useLedger, useNow } from './ui/hooks';
-import { Badge, Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
+import { Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
 import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { SlipView } from './ui/slip/SlipView';
@@ -123,10 +123,7 @@ export default function App() {
   const liveMap = useLive((s) => s.map);
   const fixtures = useMemo(
     () =>
-      profile === 'live'
-        ? stored.map((fx) => withLive(fx, liveMap[fx.id], Date.now()))
-        : // practice mode: the simulated match as it happens
-          stored.map((fx) => (fx.live ? withLive(fx, { ...fx.live, at: now }, now) : fx)),
+      stored.map((fx) => withLive(fx, liveMap[fx.id], Date.now())),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stored, liveMap, profile, now],
   );
@@ -212,7 +209,6 @@ export default function App() {
         <a href="#matches" onClick={() => setTab('matches')} className="flex items-center gap-2.5 px-2">
           <Logo />
           <span className="display text-lg font-semibold">Pitchwise</span>
-          {profile === 'demo' && <Badge tone="warn">{t('mode.demo')}</Badge>}
         </a>
         <div className="rounded-2xl border border-line bg-bg/60 px-4 py-3">
           <div className="text-[11px] text-muted">{t('balance')}</div>
@@ -237,18 +233,11 @@ export default function App() {
               <Logo size={28} />
               <span className="display text-base font-semibold">Pitchwise</span>
             </a>
-            {profile === 'demo' && <Badge tone="warn">{t('mode.demo')}</Badge>}
             <div className="ml-auto rounded-full border border-line bg-panel px-3 py-1">
               <span className="display num text-[15px] font-semibold">{ready ? f.kr(balance) : '…'}</span>
             </div>
           </div>
         </header>
-
-        {profile === 'demo' && (
-          <button onClick={() => setTab('settings')} className="block w-full border-b border-warn/25 bg-warn/8 px-4 py-1.5 text-center text-xs text-warn">
-            {t('mode.demoBanner')}
-          </button>
-        )}
 
         <div className="mx-auto grid max-w-[1240px] gap-6 px-4 pt-4 sm:px-6 lg:pt-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           <main className="min-w-0">

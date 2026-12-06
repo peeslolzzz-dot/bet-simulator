@@ -1,4 +1,4 @@
-import { ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, RefreshCw, Search, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { LEAGUE, LEAGUES } from '../../core/leagues';
 import { dayKey } from '../../core/time';
@@ -28,13 +28,15 @@ export function MatchesView({
   const { t, f } = useI18n();
   const enabled = useSettings((s) => s.leagues);
   const mode = useSettings((s) => s.mode);
-  const [league, setLeague] = useState<LeagueCode | 'all'>('all');
+  const favs = useSettings((s) => s.favs);
+  const [league, setLeague] = useState<LeagueCode | 'all' | 'fav'>('all');
   const [day, setDay] = useState<DayFilter>('all');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
 
   const today = dayKey(now);
   const tomorrow = dayKey(now + 86_400_000);
+  const isFav = (fx: Fixture) => favs.includes(fx.home.name) || favs.includes(fx.away.name);
   const list = useMemo(() => {
     const qq = q.trim().toLowerCase();
     return fixtures.filter((fx) => {
@@ -42,24 +44,28 @@ export function MatchesView({
       // nothing to predict on: an upcoming match without prices is left out
       if (!fx.live && fx.kickoff > now && !fx.selections.length) return false;
       if (fx.kickoff < now - 3 * 3600_000) return false;
-      if (league !== 'all' && fx.league !== league) return false;
+      if (league === 'fav' ? !isFav(fx) : league !== 'all' && fx.league !== league) return false;
       const dk = dayKey(fx.kickoff);
       if (day === 'today' && dk !== today) return false;
       if (day === 'tomorrow' && dk !== tomorrow) return false;
       if (qq && !`${fx.home.name} ${fx.away.name}`.toLowerCase().includes(qq)) return false;
       return true;
     });
-  }, [fixtures, league, day, q, now, today, tomorrow]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixtures, league, day, q, now, today, tomorrow, favs]);
 
   const groups = useMemo(() => {
     const g = new Map<string, Fixture[]>();
-    for (const fx of list) {
+    // favourite teams first within each day
+    const sorted = [...list].sort((a, b) => Number(isFav(b)) - Number(isFav(a)) || a.kickoff - b.kickoff);
+    for (const fx of sorted) {
       const k = dayKey(fx.kickoff);
       if (!g.has(k)) g.set(k, []);
       g.get(k)!.push(fx);
     }
     return [...g.entries()];
-  }, [list]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, favs]);
 
   const eliteOff = enabled.includes('ELITE') && !fixtures.some((x) => x.league === 'ELITE');
 
@@ -82,6 +88,10 @@ export function MatchesView({
       <div className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:flex-wrap sm:px-0">
         <Chip active={league === 'all'} onClick={() => setLeague('all')}>
           {t('common.all')}
+        </Chip>
+        <Chip active={league === 'fav'} onClick={() => setLeague(league === 'fav' ? 'all' : 'fav')}>
+          <Star size={13} className={cx('-mt-0.5 mr-1 inline', favs.length > 0 && 'fill-warn text-warn')} />
+          {t('fav.mine')}
         </Chip>
         {LEAGUES.filter((l) => enabled.includes(l.code)).map((l) => (
           <Chip key={l.code} active={league === l.code} onClick={() => setLeague(l.code)} color={l.color}>
@@ -114,7 +124,9 @@ export function MatchesView({
 
       {eliteOff && league === 'ELITE' && <p className="text-sm text-muted">{t('matches.offSeason')}</p>}
 
-      {!groups.length ? (
+      {league === 'fav' && !favs.length ? (
+        <Empty>{t('fav.empty')}</Empty>
+      ) : !groups.length ? (
         <Empty>{mode === 'live' && !fixtures.length ? t('matches.emptyLive') : t('matches.empty')}</Empty>
       ) : (
         <>
@@ -152,6 +164,7 @@ export function MatchesView({
 function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: number; first: boolean; open: boolean; onToggle: () => void }) {
   const { t, f } = useI18n();
   const inSlip = useSlip((s) => s.items.find((i) => i.fixtureId === fx.id));
+  const favs = useSettings((s) => s.favs);
   const get = (k: string) => fx.selections.find((s) => s.key === k);
   const lg = LEAGUE[fx.league];
   const live = fx.live;
@@ -182,10 +195,12 @@ function FixtureRow({ fx, now, first, open, onToggle }: { fx: Fixture; now: numb
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium">{fx.home.name}</span>
+              {favs.includes(fx.home.name) && <Star size={12} className="shrink-0 fill-warn text-warn" aria-label={t('fav.mine')} />}
               {live && <span className="display num ml-auto font-semibold">{live.score.home}</span>}
             </div>
             <div className="flex items-center gap-2">
               <span className="truncate font-medium">{fx.away.name}</span>
+              {favs.includes(fx.away.name) && <Star size={12} className="shrink-0 fill-warn text-warn" aria-label={t('fav.mine')} />}
               {live && <span className="display num ml-auto font-semibold">{live.score.away}</span>}
             </div>
           </div>

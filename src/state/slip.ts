@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { priceBuilder, type BuilderError } from '../core/builder';
+import { groupOf } from '../core/markets';
 import type { Fixture } from '../core/types';
 
 export interface SlipItem {
@@ -77,7 +78,8 @@ export const useSlip = create<SlipState>()(
           return { kind: 'added' };
         }
         if (item.builder) {
-          const keys = [...item.keys, key];
+          // another line of the same market replaces the one already picked
+          const keys = [...item.keys.filter((k) => groupOf(k) !== groupOf(key)), key];
           const p = priceBuilder(keys, fx);
           if (!p.ok) return { kind: 'error', error: p.error };
           const updated = withBuilderSeen({ ...item, keys, seen: { ...item.seen, [key]: odds } }, fx);
@@ -99,7 +101,7 @@ export const useSlip = create<SlipState>()(
           return { kind: 'added' };
         }
         if (!fx) return null;
-        const keys = [...item.keys, conflict.key];
+        const keys = [...item.keys.filter((k) => groupOf(k) !== groupOf(conflict.key)), conflict.key];
         const p = priceBuilder(keys, fx);
         if (!p.ok) return { kind: 'error', error: p.error };
         const updated = withBuilderSeen({ ...item, builder: true, keys, seen: { ...item.seen, [conflict.key]: conflict.odds } }, fx);

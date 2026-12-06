@@ -119,7 +119,10 @@ describe('bet builder', () => {
   it('rejects impossible, redundant and pushable combinations', () => {
     const f = fx();
     expect(priceBuilder(['1X2:H', 'OU:1.5:U', 'BTTS:Y'], f)).toMatchObject({ ok: false, error: 'impossible' });
-    expect(priceBuilder(['OU:2.5:O', 'OU:1.5:O'], f)).toMatchObject({ ok: false, error: 'redundant' });
+    expect(priceBuilder(['OU:2.5:O', 'OU:1.5:O'], f)).toMatchObject({ ok: false, error: 'same_market' });
+    expect(priceBuilder(['OU:2.5:O', 'OU:3.5:U'], f)).toMatchObject({ ok: false, error: 'same_market' });
+    expect(priceBuilder(['COR:8.5:O', 'COR:7.5:U'], f)).toMatchObject({ ok: false, error: 'same_market' });
+    expect(priceBuilder(['CRD:2.5:O', 'CRD:4.5:U'], f)).toMatchObject({ ok: false, error: 'same_market' });
     expect(priceBuilder(['1X2:H', 'AH:H:-0.5'], f)).toMatchObject({ ok: false });
     expect(priceBuilder(['1X2:H', 'AH:H:-0.25'], f)).toMatchObject({ ok: false, error: 'unsupported' });
   });

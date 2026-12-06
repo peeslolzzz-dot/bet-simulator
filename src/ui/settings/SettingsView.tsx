@@ -4,23 +4,33 @@ import { useEffect, useRef, useState } from 'react';
 import { LEAGUES } from '../../core/leagues';
 import type { LeagueCode } from '../../core/types';
 import { db } from '../../data/db';
-import { exportData, importData, resetProfile, todayUsage, type DayUsage } from '../../data/sync';
+import { exportData, importData, todayUsage, type DayUsage } from '../../data/sync';
 import { useI18n } from '../../i18n';
 import { install, isIos, useInstall } from '../install';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
-import { useSlip } from '../../state/slip';
-import { Badge, Button, Card, Chip, Dialog, Field, Input, Segmented, cx, useToasts } from '../kit';
+import { Button, Card, Chip, Dialog, Field, Input, Segmented, useToasts } from '../kit';
+import { FavButton } from '../matches/MatchDetail';
 
 export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<void> }) {
   const { t, f, lang } = useI18n();
   const s = useSettings();
   const push = useToasts((x) => x.push);
-  const clearSlip = useSlip((x) => x.clear);
   const [day, setDay] = useState<DayUsage | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<null | { text: string; run: () => void }>(null);
   const file = useRef<HTMLInputElement>(null);
   const betCount = useLiveQuery(() => db.bets.count(), []) ?? 0;
+  // every team in the published fixtures, for the favourites picker
+  const teams =
+    useLiveQuery(async () => {
+      const set = new Set<string>();
+      await db.fixtures.where('kickoff').above(Date.now() - 60 * 86_400_000).each((fx) => {
+        if (fx.ref?.hiddenBy || !s.leagues.includes(fx.league)) return;
+        set.add(fx.home.name);
+        set.add(fx.away.name);
+      });
+      return [...set].sort((a, b) => a.localeCompare(b));
+    }, [s.leagues.join(',')]) ?? [];
   const canInstall = useInstall((x) => !!x.prompt);
   const installed = useInstall((x) => x.installed);
 
@@ -31,12 +41,6 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
       .then(setPersisted)
       .catch(() => setPersisted(null));
   }, [s.mode, now]);
-
-  const switchMode = (mode: 'demo' | 'live') => {
-    if (mode === s.mode) return;
-    clearSlip();
-    s.set({ mode });
-  };
 
   const doExport = async () => {
     const data = await exportData();
@@ -99,6 +103,32 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
             )}
           </Card>
 
+          <Card title={t('fav.settings')}>
+            <p className="mb-3 text-sm text-muted">{t('fav.settingsText')}</p>
+            {s.favs.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {s.favs.map((team) => (
+                  <FavButton key={team} team={team} />
+                ))}
+              </div>
+            )}
+            <select
+              value=""
+              onChange={(e) => e.target.value && s.toggleFav(e.target.value)}
+              aria-label={t('fav.pick')}
+              className="h-10 w-full rounded-lg border border-line bg-bg px-3 text-base text-ink sm:max-w-xs sm:text-sm"
+            >
+              <option value="">{t('fav.pick')}</option>
+              {teams
+                .filter((x) => !s.favs.includes(x))
+                .map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+            </select>
+          </Card>
+
           <Card title={t('settings.language')}>
             <Segmented
               value={lang}
@@ -111,26 +141,8 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
           </Card>
 
           <Card title={t('settings.data')}>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(['demo', 'live'] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => switchMode(m)}
-                  className={cx(
-                    'rounded-xl border p-3 text-left transition-colors',
-                    s.mode === m ? 'border-chalk/70 bg-chalk/8' : 'border-line hover:border-line2',
-                  )}
-                >
-                  <div className="flex items-center gap-2 font-semibold">
-                    {m === 'demo' ? t('settings.demo') : t('settings.live')}
-                    {s.mode === m && <Badge tone="chalk">✓</Badge>}
-                  </div>
-                  <p className="mt-1 text-xs text-muted">{m === 'demo' ? t('settings.demoDesc') : t('settings.liveDesc')}</p>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-5">
+            <p className="mb-4 text-sm text-muted">{t('settings.liveDesc')}</p>
+            <div>
               <div className="mb-2 text-sm font-medium">{t('settings.leagues')}</div>
               <div className="flex flex-wrap gap-2">
                 {LEAGUES.map((l) => (
@@ -189,37 +201,7 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
             {persisted !== null && <p className="mt-3 text-xs text-muted">{persisted ? t('settings.persisted') : t('settings.notPersisted')}</p>}
           </Card>
 
-          {s.mode === 'demo' ? (
-            <Card title={t('settings.demoTools')}>
-              <p className="num mb-3 text-sm text-muted">{t('settings.demoClock', { time: f.dateTime(now) })}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => s.set({ demoOffset: s.demoOffset + 86_400_000 })}>
-                  {t('settings.skipDay')}
-                </Button>
-                {s.demoOffset !== 0 && (
-                  <Button variant="outline" size="sm" onClick={() => s.set({ demoOffset: 0 })}>
-                    {t('settings.resetClock')}
-                  </Button>
-                )}
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() =>
-                    setConfirm({
-                      text: t('settings.resetDemo'),
-                      run: async () => {
-                        s.set({ demoOffset: 0 });
-                        clearSlip();
-                        await resetProfile('demo', Date.now());
-                      },
-                    })
-                  }
-                >
-                  {t('settings.resetDemo')}
-                </Button>
-              </div>
-            </Card>
-          ) : (
+          {(
             <Card title={t('settings.resetLive')}>
               <p className="mb-3 text-sm text-muted">{t('settings.resetLiveText')}</p>
               {s.resetRequestedAt ? (
@@ -246,12 +228,12 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
             <p className="mt-3 text-sm text-muted">
               {t('settings.help')}{' '}
               <a
-                href="https://hjelpelinjen.no"
+                href="https://www.gamblingtherapy.org/"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-ink underline underline-offset-2"
               >
-                hjelpelinjen.no <ExternalLink size={13} />
+                GamblingTherapy.org <ExternalLink size={13} />
               </a>
             </p>
             <p className="num mt-3 text-xs text-faint">Pitchwise v1.0 · {betCount}</p>
