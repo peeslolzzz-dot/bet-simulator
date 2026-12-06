@@ -16,8 +16,8 @@ export const FEED_URL = () => `${import.meta.env.BASE_URL}data/live.json`;
 export async function refreshFromRobot(now: number): Promise<{ fixtures: number; withOdds: number; info: FeedInfo }> {
   let res: Response;
   try {
-    // 'no-cache' revalidates with the server (ETag), so an unchanged file is not downloaded again
-    res = await fetch(FEED_URL(), { cache: 'no-cache' });
+        // the minute in the address skips copies cached on the way (GitHub Pages caches for 10 minutes)
+    res = await fetch(`${FEED_URL()}?m=${Math.floor(now / 60_000)}`, { cache: 'no-cache' });
   } catch {
     throw new ApiError('network', 'Could not load the match data. Check your internet connection.');
   }
@@ -42,6 +42,7 @@ export async function refreshFromRobot(now: number): Promise<{ fixtures: number;
             ? {
                 ...f,
                 ...(old.status === 'finished' && f.status !== 'finished' ? { status: old.status, score: old.score } : {}),
+                stats: f.stats ?? old.stats,
                 selections: f.selections.length ? f.selections : old.selections,
                 // keep the link set by the in-browser robot (same match from both sources)
                 ...(old.ref?.hiddenBy ? { ref: { ...f.ref, hiddenBy: old.ref.hiddenBy } } : {}),

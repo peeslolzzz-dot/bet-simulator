@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { LEAGUE } from './core/leagues';
 import { requestPersistence } from './data/db';
 import { maybeRunBrowserRobot } from './data/browserFeed';
+import { quickResults } from './data/quickResults';
 import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, tickMinutes } from './data/sync';
 import { useI18n } from './i18n';
 import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
@@ -73,6 +74,8 @@ export default function App() {
               if (opts.force) push(r.message, 'err');
             } else if (r.message !== 'fresh') setStatus('');
             await liveFetchResults(s, n, opts.force);
+            // final scores right after the whistle (match result, goals, handicap...)
+            await quickResults(Date.now(), opts.force);
             // goalscorer, corner and card markets: read the free match feed from this browser
             if (s.provider === 'robot') void maybeRunBrowserRobot(n, opts.force).then((updated) => {
               if (updated) void settleOpen('live', Date.now());
@@ -102,7 +105,13 @@ export default function App() {
       if (document.visibilityState === 'visible') tickMinutes();
       upkeep();
     }, 60_000);
-    return () => clearInterval(i);
+    // coming back to the app: look for results at once
+    const onVisible = () => document.visibilityState === 'visible' && upkeep();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(i);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [upkeep]);
 
   // ---------- data ----------
