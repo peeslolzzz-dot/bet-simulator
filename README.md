@@ -89,9 +89,9 @@ npm test
 
 ## Deploy to GitHub Pages
 
-The workflow in `.github/workflows/deploy.yml` builds and publishes the site on every push to `main`.
+The workflow in `.github/workflows/deploy.yml` runs the tests, builds the app and publishes it to the `gh-pages` branch on every push to `main`. GitHub Pages serves that branch.
 
-**One-time setup:** in the repo, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+If the site does not appear, check **Settings → Pages**: the source should be **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`.
 
 ## Project structure
 
