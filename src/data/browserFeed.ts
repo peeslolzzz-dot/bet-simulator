@@ -107,7 +107,7 @@ async function run(now: number, force: boolean): Promise<boolean> {
 
     const prev = (await kvGet<LiveData>('browser:live')) ?? null;
     const prevState = (await kvGet<RobotState>('browser:state')) ?? null;
-    const market = await db.fixtures.where('source').equals('oddsapi').filter((f) => f.status === 'scheduled' && f.kickoff > now).toArray();
+    const market = await db.fixtures.where('source').anyOf('oddsapi', 'fd').filter((f) => f.status === 'scheduled' && f.kickoff > now).toArray();
     let calls = 0;
     const { data, state } = await runRobot({
       prev,

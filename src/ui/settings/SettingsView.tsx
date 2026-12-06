@@ -394,7 +394,8 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
           <>
             <p className="num">{t('settings.robotPublished', { time: f.dateTime(info.generatedAt) })}</p>
             <p className="num">{t('settings.robotChecked', { time: f.dateTime(info.checkedAt) })}</p>
-            <p>{st?.hasOddsKey ? t('settings.robotOddsMarket') : t('settings.robotOddsModel')}</p>
+            {!!st?.sources?.length && <p>{t('settings.robotSources', { list: st.sources.join(', ') })}</p>}
+            <p>{st?.hasOddsKey || st?.sources?.includes('football-data.co.uk') ? t('settings.robotOddsMarket') : t('settings.robotOddsModel')}</p>
             {st?.remaining !== undefined && <p className="num">{t('settings.robotCredits', { n: st.remaining })}</p>}
             {!!st?.activeLeagues?.length && (
               <p>{t('settings.robotInSeason', { list: st.activeLeagues.map((c) => LEAGUES.find((l) => l.code === c)?.name ?? c).join(', ') })}</p>

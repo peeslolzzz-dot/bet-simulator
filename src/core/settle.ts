@@ -2,7 +2,8 @@
 //  - Markets settle on the 90-minute score (+ stoppage time); extra time and penalties do not count.
 //  - Cancelled, abandoned or awarded matches are void (stake returned for that leg).
 //  - A match postponed / moved more than 48 hours after the original kick-off is void.
-//  - If no result can be found 4 days after kick-off the leg is void ("result unavailable").
+//  - If no result can be found 4 days after kick-off the leg is void ("result unavailable");
+//    for goalscorer, corner and card selections the statistics are awaited for 8 days.
 //  - Accumulators: void legs count as odds 1.00; half results use the half-win / half-loss factor.
 //  - Bet Builder: every selection must win; the whole builder is void if the match is void.
 //  - Goalscorer, corner and card markets settle on match stats (see props.ts). A player who does
@@ -14,6 +15,8 @@ import type { Bet, BetLeg, BetOutcome, Fixture, LegResult } from './types';
 export const H = 3600_000;
 export const POSTPONE_VOID_MS = 48 * H;
 export const RESULT_TIMEOUT_MS = 96 * H;
+/** Corner, card and goalscorer statistics can take a few days to arrive from the free sources. */
+export const STATS_TIMEOUT_MS = 8 * 24 * H;
 /** Time after kick-off when a match is expected to be over (used to decide when to look for results). */
 export const MATCH_DURATION_MS = 115 * 60_000;
 
@@ -29,12 +32,12 @@ export function resolveLeg(leg: BetLeg, fx: Fixture | undefined, now: number): {
       if (leg.builder) {
         // a known loss settles at once; otherwise wait for every selection
         if (res.some((r) => r === 'L')) return { result: 'L', factor: 0 };
-        if (res.some((r) => r === null)) return now - leg.kickoff > RESULT_TIMEOUT_MS ? voidRes : null;
+        if (res.some((r) => r === null)) return now - leg.kickoff > STATS_TIMEOUT_MS ? voidRes : null;
         if (res.some((r) => r === 'V')) return voidRes;
         return { result: 'W', factor: leg.odds };
       }
       const o = res[0];
-      if (o === null) return now - leg.kickoff > RESULT_TIMEOUT_MS ? voidRes : null;
+      if (o === null) return now - leg.kickoff > STATS_TIMEOUT_MS ? voidRes : null;
       if (o === 'V') return voidRes;
       return { result: o, factor: factorOf(o, leg.odds) };
     }

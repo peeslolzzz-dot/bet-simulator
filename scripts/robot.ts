@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ESPN_BASE } from '../src/robot/espn';
+import type { HttpGet } from '../src/robot/open';
 import { runRobot, type ApiGet, type EspnGet } from '../src/robot/robot';
 
 const [prevDir, outDir] = process.argv.slice(2);
@@ -28,11 +29,11 @@ const key = (process.env.ODDS_API_KEY ?? '').trim();
 const num = (v: string | null) => (v == null || v === '' ? undefined : Number(v));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchWithRetry(url: URL, label: string): Promise<Response> {
+async function fetchWithRetry(url: URL, label: string, accept = 'application/json'): Promise<Response> {
   let last = '';
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)' } });
+      const res = await fetch(url, { headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)' }, signal: AbortSignal.timeout(45_000) });
       if (res.status < 500 && res.status !== 429) return res;
       last = `HTTP ${res.status}`;
     } catch (e) {
@@ -69,7 +70,16 @@ const espn: EspnGet = async (path, params) => {
   return res.json();
 };
 
-const { data, state } = await runRobot({ key, prev: readJson('live.json'), prevState: readJson('robot-state.json'), now: Date.now(), get, espn });
+let httpCalls = 0;
+const http: HttpGet = async (u) => {
+  if (httpCalls++) await sleep(300); // be gentle with the free sources
+  const url = new URL(u);
+  const res = await fetchWithRetry(url, url.hostname, '*/*');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+};
+
+const { data, state } = await runRobot({ key, prev: readJson('live.json'), prevState: readJson('robot-state.json'), now: Date.now(), get, espn, http });
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'live.json'), JSON.stringify(data));
 writeFileSync(join(outDir, 'robot-state.json'), JSON.stringify(state));
@@ -77,7 +87,7 @@ for (const line of data.status.log) console.log(line);
 const upcoming = data.fixtures.filter((f) => f.status === 'scheduled');
 console.log(
   `Wrote ${data.fixtures.length} fixtures (${upcoming.length} upcoming, ${upcoming.filter((f) => f.selections.length).length} priced); ` +
-    `feed requests: ${espnCalls}; history: ${Object.keys(state.matches).length} matches, ${Object.keys(state.names).length} players`,
+    `feed requests: ${espnCalls}, open data downloads: ${httpCalls}; history: ${Object.keys(state.matches).length} matches, ${Object.keys(state.names).length} players`,
 );
 if (data.status.error) console.log(`::warning::Data robot: ${data.status.error}`);
 if (data.status.oddsError) console.log(`::warning::Data robot (odds): ${data.status.oddsError}`);
