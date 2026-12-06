@@ -122,7 +122,11 @@ export default function App() {
   // live matches: score, minute and in-play prices, read from this browser every 15 seconds
   const liveMap = useLive((s) => s.map);
   const fixtures = useMemo(
-    () => (profile === 'live' ? stored.map((fx) => withLive(fx, liveMap[fx.id], Date.now())) : stored),
+    () =>
+      profile === 'live'
+        ? stored.map((fx) => withLive(fx, liveMap[fx.id], Date.now()))
+        : // practice mode: the simulated match as it happens
+          stored.map((fx) => (fx.live ? withLive(fx, { ...fx.live, at: now }, now) : fx)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stored, liveMap, profile, now],
   );

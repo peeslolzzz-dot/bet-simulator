@@ -79,12 +79,14 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
         const t0 = Date.now();
         await new Promise((r) => setTimeout(r, INPLAY_ACCEPT_DELAY_MS));
         const base = live.map((x) => lookup.get(x.item.fixtureId)).filter((x): x is Fixture => !!x);
-        await pollLive(base);
-        if (base.some((fx) => (useLive.getState().map[fx.id]?.at ?? 0) < t0)) await pollLive(base);
+        if (mode === 'live') {
+          await pollLive(base);
+          if (base.some((fx) => (useLive.getState().map[fx.id]?.at ?? 0) < t0)) await pollLive(base);
+        }
         const fresh = new Map<string, BetLeg>();
         for (const x of live) {
           const fx = lookup.get(x.item.fixtureId);
-          const c = fx ? buildLeg(x.item, liveFixture(fx), Date.now()) : null;
+          const c = fx ? (mode === 'live' ? buildLeg(x.item, liveFixture(fx), Date.now()) : buildLeg(x.item, fx, now)) : null;
           const a = x.c.leg!.inplay!,
             b = c?.leg?.inplay;
           if (!c?.leg || !b || b.goals !== a.goals || b.reds !== a.reds || b.score.home !== a.score.home || b.score.away !== a.score.away) {

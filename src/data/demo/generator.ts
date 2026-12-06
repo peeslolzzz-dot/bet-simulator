@@ -267,6 +267,38 @@ function simulateStats(raw: RawFixture, score: { home: number; away: number }, p
   };
 }
 
+// ---------- the match as it happens (for in-play predictions in practice mode) ----------
+interface Moment {
+  m: number;
+  k: 'g' | 'r';
+  side: 'H' | 'A';
+}
+/** Goal and red-card minutes of a simulated match (45.02 = 45+2), fixed by the match id. */
+function demoMoments(raw: RawFixture, score: { home: number; away: number }): Moment[] {
+  const r = rng(`moments:${raw.id}`);
+  const minute = () => {
+    // a little more in the second half, and some stoppage time
+    const half = r() < 0.45 ? 1 : 2;
+    const base = 1 + Math.floor(r() * 45);
+    const extra = base === 45 ? Math.floor(r() * (half === 1 ? 3 : 5)) : 0;
+    return (half === 1 ? base : base + 45) + extra / 100;
+  };
+  const out: Moment[] = [];
+  for (let i = 0; i < score.home; i++) out.push({ m: minute(), k: 'g', side: 'H' });
+  for (let i = 0; i < score.away; i++) out.push({ m: minute(), k: 'g', side: 'A' });
+  for (const side of ['H', 'A'] as const) if (r() < 0.1) out.push({ m: 10 + Math.floor(r() * 80), k: 'r', side });
+  return out.sort((a, b) => a.m - b.m);
+}
+/** Match minute from the time since kick-off: 45+2 first half, 15 minutes' break, 45+4 second half. */
+function demoClock(elapsedMin: number): { minute: number; halfTime?: boolean } {
+  if (elapsedMin < 45) return { minute: Math.min(45, Math.max(0, Math.floor(elapsedMin)) + 1) };
+  if (elapsedMin < 47) return { minute: 45 + Math.floor(elapsedMin - 45 + 1) / 100 };
+  if (elapsedMin < 62) return { minute: 45, halfTime: true };
+  const second = elapsedMin - 62;
+  if (second < 45) return { minute: 46 + Math.floor(second) };
+  return { minute: 90 + Math.min(9, Math.floor(second - 45) + 1) / 100 };
+}
+
 function toFixture(raw: RawFixture, now: number, withOdds: boolean): Fixture {
   const sim = simulate(raw);
   const postponed = sim === 'postponed';
@@ -299,6 +331,19 @@ function toFixture(raw: RawFixture, now: number, withOdds: boolean): Fixture {
   if (status === 'finished' && sim !== 'postponed') {
     fx.score = sim;
     fx.stats = simulateStats(raw, sim, fx.players, fx.props);
+    fx.timeline = demoMoments(raw, sim).map(({ m, k }) => ({ m, k }));
+  }
+  if (status === 'live' && sim !== 'postponed') {
+    const clock = demoClock((now - raw.kickoff) / 60_000);
+    const upto = clock.halfTime ? 45.99 : clock.minute + 1e-9;
+    const done = demoMoments(raw, sim).filter((x) => x.m <= upto);
+    const count = (k: 'g' | 'r', side: 'H' | 'A') => done.filter((x) => x.k === k && x.side === side).length;
+    fx.live = {
+      at: now,
+      ...clock,
+      score: { home: count('g', 'H'), away: count('g', 'A') },
+      reds: { home: count('r', 'H'), away: count('r', 'A') },
+    };
   }
   if (withOdds && status === 'scheduled') {
     fx.selections = [...modelSelections(model, margin).map((s) => ({ ...s, src: 'market' as const })), ...propSelections(fx)];
