@@ -45,12 +45,16 @@ export async function fixtureMap(_profile: Profile, ids: string[], _now?: number
 }
 
 // ---------- settlement ----------
+/** Called with every prediction that settles (the notifications listen here). */
+export const settledListeners = new Set<(b: Bet) => void>();
+
 export async function settleOpen(profile: Profile, now: number): Promise<number> {
   const bets = await db.bets.where('profile').equals(profile).filter((b) => b.status === 'open' || b.legs.some((l) => !l.result)).toArray();
   if (!bets.length) return 0;
   const ids = [...new Set(bets.flatMap((b) => b.legs.map((l) => l.fixtureId)))];
   const fx = await fixtureMap(profile, ids, now);
   let settled = 0;
+  const done: Bet[] = [];
   await db.transaction('rw', db.bets, db.ledger, async () => {
     for (const b of bets) {
       const next = settleBet(b, (id) => fx.get(id), now);
@@ -58,10 +62,12 @@ export async function settleOpen(profile: Profile, now: number): Promise<number>
       await db.bets.put(next);
       if (b.status === 'open' && next.status === 'settled') {
         settled++;
+        done.push(next);
         if ((next.ret ?? 0) > 0) await db.ledger.add({ profile, ts: now, type: 'return', amount: next.ret!, betId: b.id });
       }
     }
   });
+  for (const b of done) settledListeners.forEach((l) => l(b));
   return settled;
 }
 

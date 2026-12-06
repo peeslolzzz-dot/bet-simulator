@@ -8,7 +8,8 @@ import { exportData, importData, todayUsage, type DayUsage } from '../../data/sy
 import { useI18n } from '../../i18n';
 import { install, isIos, useInstall } from '../install';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
-import { Button, Card, Chip, Dialog, Field, Input, useToasts } from '../kit';
+import { Button, Card, Chip, Dialog, Field, Input, Toggle, useToasts } from '../kit';
+import { enableNotifications, notifySupported } from '../notify';
 import { FavButton } from '../matches/MatchDetail';
 
 export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<void> }) {
@@ -16,6 +17,7 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
   const s = useSettings();
   const push = useToasts((x) => x.push);
   const [day, setDay] = useState<DayUsage | null>(null);
+  const [notifyMsg, setNotifyMsg] = useState('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<null | { text: string; run: () => void }>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -101,6 +103,25 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
                 )}
               </>
             )}
+          </Card>
+
+          <Card title={t('notify.title')}>
+            <p className="mb-3 text-sm text-muted">{t('notify.text')}</p>
+            {notifySupported() ? (
+              <Toggle
+                checked={s.notify}
+                onChange={async (v) => {
+                  if (!v) return s.set({ notify: false });
+                  if (!(await enableNotifications())) setNotifyMsg(t('notify.denied'));
+                  else setNotifyMsg('');
+                }}
+                label={t('notify.toggle')}
+              />
+            ) : (
+              <p className="text-sm text-ink">{t('notify.unsupported')}</p>
+            )}
+            {notifyMsg && <p className="mt-2 text-sm text-warn">{notifyMsg}</p>}
+            <p className="mt-3 text-xs text-faint">{t('notify.note')}</p>
           </Card>
 
           <Card title={t('fav.settings')}>

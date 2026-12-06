@@ -17,6 +17,17 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// a tap on a notification opens the app (or brings it to the front)
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const app = list.find((c) => new URL(c.url).pathname === SCOPE || new URL(c.url).pathname === SCOPE + 'index.html');
+      return app ? app.focus() : self.clients.openWindow(SCOPE + '#active');
+    }),
+  );
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;

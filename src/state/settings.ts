@@ -35,6 +35,8 @@ export interface Settings {
   demoOffset: number;
   /** Favourite teams, by name. */
   favs: string[];
+  /** Notifications for goals, results and kick-offs (src/ui/notify.ts). */
+  notify: boolean;
   toggleFav: (team: string) => void;
   limits: Limits;
   pendingLimits: Partial<Record<LimitKey, { value: number | null; at: number }>>;
@@ -61,6 +63,7 @@ export const useSettings = create<Settings>()(
       refreshHours: 6,
       demoOffset: 0,
       favs: [],
+      notify: false,
       toggleFav: (team) => {
         const favs = get().favs;
         set({ favs: favs.includes(team) ? favs.filter((x) => x !== team) : [...favs, team].sort((a, b) => a.localeCompare(b)) });

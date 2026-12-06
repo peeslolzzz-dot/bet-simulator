@@ -6,7 +6,8 @@ import { maybeRunBrowserRobot } from './data/browserFeed';
 import { quickResults } from './data/quickResults';
 import { LIVE_POLL_MS, liveCandidates, pollLive, useLive } from './data/liveFeed';
 import { withLive } from './core/inplay';
-import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, tickMinutes } from './data/sync';
+import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, settledListeners, tickMinutes } from './data/sync';
+import { notifySettled, useNotifications } from './ui/notify';
 import { useI18n } from './i18n';
 import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
 import { useSlip } from './state/slip';
@@ -135,7 +136,8 @@ export default function App() {
   useEffect(() => {
     if (profile !== 'live') return;
     const run = () => {
-      if (document.visibilityState !== 'visible') return;
+      // in a background tab only for notifications (the browser slows this to about once a minute)
+      if (document.visibilityState !== 'visible' && !useSettings.getState().notify) return;
       const list = liveCandidates(storedRef.current, Date.now());
       if (!list.length) {
         if (Object.keys(useLive.getState().map).length) useLive.getState().set({});
@@ -152,6 +154,11 @@ export default function App() {
     };
   }, [profile, liveKey]);
   const bets = useBets(profile) ?? [];
+  useNotifications(fixtures, bets, now);
+  useEffect(() => {
+    settledListeners.add(notifySettled);
+    return () => void settledListeners.delete(notifySettled);
+  }, []);
   const ledger = useLedger(profile) ?? [];
   const balance = useBalance(profile) ?? 0;
   const slipItems = useSlip((s) => s.items);
