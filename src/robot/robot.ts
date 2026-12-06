@@ -55,6 +55,8 @@ export interface RobotState {
   histCursor: Record<string, number>;
   matches: Record<string, HistMatch>;
   names: Record<string, string>;
+  /** Which way of asking the feed for a date range works (index into SB_MODES). */
+  sbMode?: number;
 }
 
 export interface RobotStatus {
@@ -93,6 +95,19 @@ export type EspnGet = (path: string, params: Record<string, string | number>) =>
 
 const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+
+/**
+ * Ways to ask the feed for the matches between two dates, most efficient first. The feed has
+ * answered "bad request" to some of them, so the robot falls back step by step and remembers
+ * the first one that works. `span` is the most days one request may cover.
+ */
+const SB_MODES: { span: number; params: (from: number, to: number) => Record<string, string | number> }[] = [
+  { span: 31, params: (a, b) => ({ dates: `${ymd(a)}-${ymd(b)}`, limit: 300 }) },
+  { span: 31, params: (a, b) => ({ dates: `${ymd(a)}-${ymd(b)}` }) },
+  { span: 7, params: (a, b) => ({ dates: `${ymd(a)}-${ymd(b)}` }) },
+  { span: 1, params: (a) => ({ dates: ymd(a) }) },
+];
+const isBadRequest = (e: any) => /\b400\b/.test(String(e?.message ?? e));
 const isoNoMs = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const daysLeftInMonth = (t: number) => {
   const d = new Date(t);
@@ -210,11 +225,32 @@ export async function runRobot(opts: {
   let espnOk = 0,
     espnFail = 0;
 
+  /** Events between two times (whole days), splitting the request as the feed requires. */
+  async function scoreboard(slug: string, from: number, to: number): Promise<any[]> {
+    for (;;) {
+      const mode = Math.min(st.sbMode ?? 0, SB_MODES.length - 1);
+      const { span, params } = SB_MODES[mode];
+      try {
+        const out: any[] = [];
+        for (let a = from; ymd(a) <= ymd(to); a += span * D) {
+          const b = Math.min(a + (span - 1) * D, to);
+          const json = await espn(`/${slug}/scoreboard`, params(a, b));
+          out.push(...((json?.events ?? []) as any[]));
+        }
+        const seen = new Set<string>();
+        return out.filter((e) => e?.id && !seen.has(String(e.id)) && seen.add(String(e.id)));
+      } catch (e) {
+        if (!isBadRequest(e) || mode >= SB_MODES.length - 1) throw e;
+        st.sbMode = mode + 1;
+        log(`The feed refused a date query; trying the next way (${mode + 2} of ${SB_MODES.length})`);
+      }
+    }
+  }
+
   // 1. Fixtures and results for the next week and the last few days
   for (const lg of LEAGUES) {
     try {
-      const json = await espn(`/${lg.espn}/scoreboard`, { dates: `${ymd(now - 3 * D)}-${ymd(now + 8 * D)}`, limit: 500 });
-      const evs = ((json?.events ?? []) as any[]).map(parseEvent).filter((e): e is EspnEvent => !!e);
+      const evs = (await scoreboard(lg.espn, now - 3 * D, now + 8 * D)).map(parseEvent).filter((e): e is EspnEvent => !!e);
       for (const ev of evs) upsertFixture(lg.code, lg.espn, ev);
       if (evs.some((e) => e.status === 'scheduled' && e.kickoff > now && e.kickoff < now + 8 * D)) status.activeLeagues.push(lg.code);
       espnOk++;
@@ -263,14 +299,15 @@ export async function runRobot(opts: {
   for (const slug of espnOk ? [...LEAGUES.map((l) => l.espn), ...RATING_ONLY_ESPN] : []) {
     let cursor = st.histCursor[slug] ?? now - 300 * D;
     try {
+      // a chunk is one request's worth of days (a month, or less if the feed needs smaller requests)
       for (let i = 0; i < (opts.limits?.historyChunks ?? HISTORY_CHUNKS_PER_RUN) && cursor < now; i++) {
-        const end = Math.min(cursor + 30 * D, now);
-        const json = await espn(`/${slug}/scoreboard`, { dates: `${ymd(cursor)}-${ymd(end)}`, limit: 1000 });
-        for (const raw of (json?.events ?? []) as any[]) {
+        const span = SB_MODES[Math.min(st.sbMode ?? 0, SB_MODES.length - 1)].span;
+        const end = Math.min(cursor + (span - 1) * D, now);
+        for (const raw of await scoreboard(slug, cursor, end)) {
           const ev = parseEvent(raw);
           if (ev?.status === 'finished') recordResult(slug, ev);
         }
-        cursor = end;
+        cursor = end + D;
       }
       st.histCursor[slug] = cursor >= now ? now - 10 * D : cursor;
     } catch (e: any) {

@@ -89,10 +89,11 @@ export async function maybeRunBrowserRobot(now: number, force = false): Promise<
         return espnGet(path, params);
       },
       marketFixtures: market,
-      limits: { summaries: 150, historyChunks: 4 },
+      limits: { summaries: 150, historyChunks: 8 },
     });
 
     if (!data.status.feedOk) {
+      await kvSet('browser:state', state); // keep what was learnt about the feed (how to ask it)
       await kvSet('feed:browser', { ...st, state: 'blocked', at: now, message: data.status.log.find((l) => l.includes('could not load')) ?? 'the feed stopped answering' });
       return false;
     }

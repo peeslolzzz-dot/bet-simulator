@@ -69,11 +69,12 @@ function summary(m: { h: string; a: string; s: [number, number] }) {
   };
 }
 
-function fakeEspn(opts: { down?: boolean } = {}) {
+function fakeEspn(opts: { down?: boolean; daysOnly?: boolean } = {}) {
   const calls: string[] = [];
   const espn: EspnGet = async (path, params) => {
     calls.push(path);
     if (opts.down) throw new Error('HTTP 503');
+    if (opts.daysOnly && path.endsWith('/scoreboard') && (String(params.dates).includes('-') || 'limit' in params)) throw new Error('HTTP 400');
     if (path === '/eng.1/scoreboard') {
       const [from] = String(params.dates).split('-');
       const fromT = Date.UTC(+from.slice(0, 4), +from.slice(4, 6) - 1, +from.slice(6, 8));
@@ -169,6 +170,20 @@ describe('data robot', () => {
     expect(done.stats?.cards).toEqual({ home: 2, away: 3 });
     expect(done.stats?.played).toContain('357-9');
     expect(done.stats?.played).not.toContain('357-12'); // unused substitute
+  });
+
+  it('falls back to one day per request when the feed refuses date ranges', async () => {
+    const { espn, calls } = fakeEspn({ daysOnly: true });
+    const { data, state } = await runRobot({ prev: null, prevState: null, now: NOW, get: noOdds, espn });
+    expect(state.sbMode).toBe(3);
+    expect(data.status.feedOk).toBe(true);
+    expect(data.status.error).toBeUndefined();
+    expect(data.fixtures.find((f) => f.id === 'es:e1')?.status).toBe('scheduled');
+    expect(data.fixtures.find((f) => f.id === 'es:e0')?.score).toEqual({ home: 2, away: 1 });
+    // remembered: the next run asks per day straight away
+    const before = calls.length;
+    await runRobot({ prev: data, prevState: state, now: NOW + 60_000, get: noOdds, espn });
+    expect(calls.length - before).toBeLessThan(400);
   });
 
   it('uses bookmaker prices when an odds key is set', async () => {
