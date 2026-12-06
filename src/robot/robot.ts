@@ -816,7 +816,8 @@ export async function runRobot(opts: {
       ? [...fplTeams!.get(fdH!)!.map((p) => ({ ...p, team: 'H' as const })), ...fplTeams!.get(fdA!)!.map((p) => ({ ...p, team: 'A' as const }))]
       : [...teamPlayers(st, f.home.id, 'H', now), ...teamPlayers(st, f.away.id, 'A', now)];
     let props = propModel(st, f.home.id, f.away.id, now);
-    if (!props?.corners && !props?.cards && fdH && fdA) props = propModel(fdStats, `fd:${fdH}`, `fd:${fdA}`, now);
+    // from the free results data only where it can also settle them (not the Champions League)
+    if (!props?.corners && !props?.cards && fdH && fdA && f.ref?.fdDiv) props = propModel(fdStats, `fd:${fdH}`, `fd:${fdA}`, now);
     const next: Fixture = { ...f, model, margin: f.margin ?? MODEL_MARGIN, players, props };
     // the free player data has no goal times, so no first-goalscorer market for those players
     const propSels = propSelections(next).filter((s) => !(fromFpl && s.key.startsWith('SC:FIRST:')));

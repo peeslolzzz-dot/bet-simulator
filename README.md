@@ -58,14 +58,14 @@ All sources below are free and need no key or account:
 
 | Source | What it gives |
 |---|---|
-| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for corner/card rates of Champions League teams. |
+| [football-data.co.uk](https://www.football-data.co.uk/) | This week's fixtures with prices from several bookmakers (match result, over/under 2.5, Asian handicap), and every finished match with goals, expected goals, corners and cards. Premier League, La Liga, Serie A, Bundesliga, Eliteserien (no corners/cards), plus six other leagues for the team ratings of Champions League teams. |
 | [Fantasy Premier League](https://fantasy.premierleague.com/) | Every Premier League player with goals, expected goals, minutes and injury news; per match: scorers, cards and who played; all Premier League fixtures and fast results. |
 | ESPN's public match feed | Fixtures, results, goalscorers with goal times, corners, cards and line-ups for all six leagues. It refuses GitHub's servers (HTTP 403), so the app reads it **from your browser** while the site is open, if your browser is allowed to (Settings → *Extra: match feed in this browser*). |
 
 What that means for the markets:
 
 - **Match result, total goals, handicap, BTTS:** real bookmaker prices (median across bookmakers, with the house edge added) for this week's matches; later matches are priced from team ratings fitted to recent results and expected goals.
-- **Corners and cards:** calculated from each team's recent averages, for all five domestic leagues except Eliteserien, and for Champions League teams from those leagues.
+- **Corners and cards:** calculated from each team's recent averages for the Premier League, La Liga, Serie A and Bundesliga (where the same free data also settles them). Champions League and Eliteserien corners and cards come from the ESPN feed when your browser can read it.
 - **Goalscorers** (anytime, 2+, hat-trick): calculated from each player's share of his team's goals (expected goals and goals per 90 minutes, recent minutes, injury news). Premier League for everyone; other leagues, and *first goalscorer*, when your browser can read the ESPN feed.
 - **Player cards** (Premier League): from each player's yellow and red cards per 90 minutes, recent minutes and injury news.
 - **Double chance, team goals, correct score:** from the goals model fitted to the bookmaker prices.
