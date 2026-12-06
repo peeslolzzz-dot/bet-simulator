@@ -10,12 +10,12 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          get us_league.html https://understat.com/league/La_liga/2026
-          code=$(curl -sL --max-time 25 -o us_ajax.json -w '%{http_code}' -H 'X-Requested-With: XMLHttpRequest' https://understat.com/getLeagueData/La_liga/2026 || true); echo "$code $(wc -c < us_ajax.json) ajax" | tee -a status.txt
-          mid=$(python3 -c "import json;d=json.load(open('us_ajax.json'));m=[x for x in d.get('dates',[]) if x.get('isResult')];print(m[-1]['id'])" 2>/dev/null || echo 0)
-          get us_match.html https://understat.com/match/$mid
-          code=$(curl -sL --max-time 25 -o us_match_ajax.json -w '%{http_code}' -H 'X-Requested-With: XMLHttpRequest' https://understat.com/getMatchData/$mid || true); echo "$code $(wc -c < us_match_ajax.json) match ajax $mid" | tee -a status.txt
-          get robots.txt https://understat.com/robots.txt
+          get laliga_players.json "https://api-fantasy.llt-services.com/api/v3/players?x-lang=en"
+          pid=$(python3 -c "import json;d=json.load(open('laliga_players.json'));d=d if isinstance(d,list) else d.get('data',d);print(sorted(d,key=lambda x:-(x.get('points') or 0))[0]['id'])" 2>/dev/null || echo 0)
+          get laliga_player.json "https://api-fantasy.llt-services.com/api/v3/player/$pid?x-lang=en"
+          get laliga_week.json "https://api-fantasy.llt-services.com/stats/v1/stats/week/14?x-lang=en"
+          get oldb_matches.json https://api.openligadb.de/getmatchdata/bl1/2026/13
+          get oldb_goalgetters.json https://api.openligadb.de/getgoalgetters/bl1/2026
       - name: Save to the probe-data branch
         run: |
           cd out
