@@ -2,7 +2,7 @@
 
 A risk-free alternative to sports betting. You predict real football matches with **virtual money only**. There are no deposits, withdrawals, purchases or prizes, and no links to bookmakers. The fun is in the analysis and the statistics.
 
-**Live site:** <https://peeslolzzz-dot.github.io/bet-simulator/>
+**Live site:** <https://playpitchwise.com>
 
 ## Features
 
