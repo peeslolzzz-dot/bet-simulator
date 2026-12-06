@@ -9,7 +9,7 @@ export type Lang = 'en' | 'no';
 export type LiveProvider = 'robot' | 'apifootball' | 'oddsapi';
 
 /** Which fixture source a provider's data is stored under. */
-export const sourceOf = (p: LiveProvider) => (p === 'apifootball' ? 'apifootball' : 'oddsapi');
+export const sourceOf = (p: LiveProvider) => (p === 'robot' ? 'espn' : p === 'apifootball' ? 'apifootball' : 'oddsapi');
 /** The robot's file is small and same-site, so it is checked often. */
 export const ROBOT_REFRESH_MS = 10 * 60_000;
 export type LimitKey = 'betsPerDay' | 'stakePerDay' | 'stakePerBet' | 'minutesPerDay';

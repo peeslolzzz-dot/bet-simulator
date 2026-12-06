@@ -103,12 +103,112 @@ function Markets({ fx }: { fx: Fixture }) {
           </div>
         </MarketBlock>
       )}
+      <Scorers fx={fx} dis={dis} />
+
+      {by('COR:').length > 0 && (
+        <MarketBlock title={t('market.corTotal')}>
+          <LinePairs fx={fx} prefix="COR" dis={dis} />
+          {get('COR:MOST:H') && <h4 className="mt-3 mb-2 text-[11px] font-semibold text-faint">{t('market.corMost')}</h4>}
+          {get('COR:MOST:H') && (
+            <div className="grid grid-cols-3 gap-2">
+              {(['H', 'D', 'A'] as const).map((sd) => {
+                const sel = get(`COR:MOST:${sd}`);
+                return (
+                  <OddsButton key={sd} fx={fx} sel={sel} label={sd === 'H' ? fx.home.name : sd === 'A' ? fx.away.name : t('sel.equal')} disabled={sel && dis(sel.key)} compact />
+                );
+              })}
+            </div>
+          )}
+        </MarketBlock>
+      )}
+
+      {by('CRD:').length > 0 && (
+        <MarketBlock title={t('market.crdTotal')}>
+          <LinePairs fx={fx} prefix="CRD" dis={dis} />
+        </MarketBlock>
+      )}
+
+      {fx.selections.some((s) => s.key.startsWith('SC:') || s.key.startsWith('COR:') || s.key.startsWith('CRD:')) && (
+        <p className="text-xs text-muted">{t('detail.propsNote')}</p>
+      )}
       {fx.selections.some((s) => s.src === 'model') && (
         <p className="flex items-center gap-2 text-xs text-muted">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-info" /> {t('detail.modelBadge')}
         </p>
       )}
     </div>
+  );
+}
+
+/** Over/under pairs for corners or cards. */
+function LinePairs({ fx, prefix, dis }: { fx: Fixture; prefix: 'COR' | 'CRD'; dis: (k: string) => boolean }) {
+  const { t, lang } = useI18n();
+  const lines = [...new Set(fx.selections.filter((s) => s.key.startsWith(prefix + ':') && !s.key.includes('MOST')).map((s) => parseKey(s.key).line!))].sort((a, b) => a - b);
+  const get = (k: string) => fx.selections.find((s) => s.key === k);
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {lines.map((line) =>
+        (['O', 'U'] as const).map((side) => {
+          const sel = get(`${prefix}:${line}:${side}`);
+          const lbl = `${side === 'O' ? t('sel.over') : t('sel.under')} ${lang === 'no' ? String(line).replace('.', ',') : line}`;
+          return <OddsButton key={`${line}${side}`} fx={fx} sel={sel} label={lbl} disabled={sel && dis(sel.key)} compact />;
+        }),
+      )}
+    </div>
+  );
+}
+
+/** Goalscorer table: one row per player, columns anytime / first / 2+ / hat-trick. */
+function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
+  const { t } = useI18n();
+  const [all, setAll] = useState(false);
+  const players = (fx.players ?? []).filter((p) => fx.selections.some((s) => s.key === `SC:ANY:${p.id}`));
+  if (!players.length) return null;
+  const get = (k: string) => fx.selections.find((s) => s.key === k);
+  const cols: [string, string][] = [
+    ['ANY', t('sc.any')],
+    ['FIRST', t('sc.first')],
+    ['2', t('sc.two')],
+    ['3', t('sc.three')],
+  ];
+  const team = (side: 'H' | 'A') => players.filter((p) => p.team === side);
+  const shown = (side: 'H' | 'A') => (all ? team(side) : team(side).slice(0, 4));
+  const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))] items-center gap-1 sm:gap-2';
+  return (
+    <MarketBlock title={t('market.SC')}>
+      <div className="space-y-3">
+        {(['H', 'A'] as const).map((side) =>
+          team(side).length ? (
+            <div key={side}>
+              <div className={cx(grid, 'mb-1 text-[11px] font-semibold text-faint')}>
+                <span className="truncate">{side === 'H' ? fx.home.name : fx.away.name}</span>
+                {cols.map(([k, l]) => (
+                  <span key={k} className="truncate text-center">
+                    {l}
+                  </span>
+                ))}
+              </div>
+              <div className="space-y-1.5">
+                {shown(side).map((p) => (
+                  <div key={p.id} className={grid}>
+                    <span className="truncate text-sm">{p.name}</span>
+                    {cols.map(([k, l]) => {
+                      const sel = get(`SC:${k}:${p.id}`);
+                      return <OddsButton key={k} fx={fx} sel={sel} label={`${p.name} – ${l}`} disabled={sel && dis(sel.key)} bare />;
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null,
+        )}
+        {players.length > 8 || team('H').length > 4 || team('A').length > 4 ? (
+          <button onClick={() => setAll(!all)} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+            {all ? t('sc.showFewer') : t('sc.showAll', { n: players.length })}
+          </button>
+        ) : null}
+      </div>
+    </MarketBlock>
   );
 }
 

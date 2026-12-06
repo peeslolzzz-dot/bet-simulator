@@ -54,8 +54,8 @@ export function useI18n() {
   return useMemo(() => ({ lang, t: makeT(lang), f: makeFmt(lang) }), [lang]);
 }
 
-/** Human label of one selection, e.g. "Arsenal", "Over 2.5", "Chelsea +0.25", "Both score: Yes". */
-export function selLabel(t: T, key: string, home: string, away: string, lang: Lang): string {
+/** Human label of one selection, e.g. "Arsenal", "Over 2.5", "Chelsea +0.25", "Haaland to score". */
+export function selLabel(t: T, key: string, home: string, away: string, lang: Lang, player?: string): string {
   const k = parseKey(key);
   const dec = (x: number) => (lang === 'no' ? String(x).replace('.', ',') : String(x));
   switch (k.market) {
@@ -67,9 +67,24 @@ export function selLabel(t: T, key: string, home: string, away: string, lang: La
       return `${k.side === 'H' ? home : away} ${dec(Number(fmtLine(k.line!))) === '0' ? '0' : (k.line! > 0 ? '+' : k.line! < 0 ? '−' : '') + dec(Math.abs(k.line!))}`;
     case 'BTTS':
       return `${t('sel.btts')}: ${k.side === 'Y' ? t('sel.yes') : t('sel.no')}`;
+    case 'SC':
+      return t(`sel.sc${k.side}` as any, { name: player ?? '?' });
+    case 'COR':
+    case 'CRD': {
+      if (k.line === undefined) return `${t('sel.mostCorners')}: ${k.side === 'H' ? home : k.side === 'A' ? away : t('sel.equal')}`;
+      const what = k.market === 'COR' ? t('sel.corners') : t('sel.cards');
+      return `${what} ${k.side === 'O' ? t('sel.over').toLowerCase() : t('sel.under').toLowerCase()} ${dec(k.line)}`;
+    }
   }
 }
 
+/** Player name for a goalscorer key, from the fixture. */
+export function playerName(fx: { players?: { id: string; name: string }[] } | undefined, key: string): string | undefined {
+  if (!key.startsWith('SC:')) return undefined;
+  const id = parseKey(key).player;
+  return fx?.players?.find((p) => p.id === id)?.name;
+}
+
 export function legLabel(t: T, leg: BetLeg, lang: Lang): string {
-  return leg.sels.map((s) => selLabel(t, s.key, leg.home, leg.away, lang)).join(' + ');
+  return leg.sels.map((s) => selLabel(t, s.key, leg.home, leg.away, lang, s.name)).join(' + ');
 }

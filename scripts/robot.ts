@@ -1,43 +1,53 @@
 // Entry point for the data robot in GitHub Actions:
-//   ODDS_API_KEY=... vite-node scripts/robot.ts <previous live.json or -> <output live.json>
-// Never prints the API key. Always writes an output file (keeping the previous data on errors).
+//   [ODDS_API_KEY=...] vite-node scripts/robot.ts <previous data dir> <output dir>
+// Reads and writes live.json (what the app loads) and robot-state.json (the robot's memory:
+// past results, player statistics, credit budget). Never prints the API key. Always writes
+// output files, keeping the previous data when a source fails.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { runRobot, type ApiGet, type LiveData } from '../src/robot/robot';
+import { join } from 'node:path';
+import { ESPN_BASE } from '../src/robot/espn';
+import { runRobot, type ApiGet, type EspnGet } from '../src/robot/robot';
 
-const [prevPath, outPath] = process.argv.slice(2);
-if (!outPath) {
-  console.error('usage: robot.ts <prev.json|-> <out.json>');
+const [prevDir, outDir] = process.argv.slice(2);
+if (!outDir) {
+  console.error('usage: robot.ts <prev dir> <out dir>');
   process.exit(2);
 }
 
-let prev: LiveData | null = null;
-if (prevPath && prevPath !== '-' && existsSync(prevPath)) {
+function readJson(file: string) {
+  if (!prevDir || !existsSync(join(prevDir, file))) return null;
   try {
-    prev = JSON.parse(readFileSync(prevPath, 'utf8'));
+    return JSON.parse(readFileSync(join(prevDir, file), 'utf8'));
   } catch {
-    console.log('Previous data could not be read; starting fresh.');
+    console.log(`Previous ${file} could not be read; starting fresh.`);
+    return null;
   }
 }
 
 const key = (process.env.ODDS_API_KEY ?? '').trim();
 const num = (v: string | null) => (v == null || v === '' ? undefined : Number(v));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchWithRetry(url: URL, label: string): Promise<Response> {
+  let last = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)' } });
+      if (res.status < 500 && res.status !== 429) return res;
+      last = `HTTP ${res.status}`;
+    } catch (e) {
+      last = (e as Error).message;
+    }
+    await sleep(2000 * (attempt + 1));
+  }
+  throw new Error(`Could not reach ${label} (${last})`);
+}
 
 const get: ApiGet = async (path, params) => {
   const url = new URL('https://api.the-odds-api.com/v4' + path);
   url.searchParams.set('apiKey', key);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  let res: Response | undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      res = await fetch(url, { headers: { accept: 'application/json' } });
-      if (res.status < 500) break;
-    } catch (e) {
-      if (attempt === 2) throw new Error(`Could not reach The Odds API (${(e as Error).message})`);
-    }
-    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
-  }
-  if (!res) throw new Error('Could not reach The Odds API');
+  const res = await fetchWithRetry(url, 'The Odds API');
   const text = await res.text();
   let json: any = null;
   try {
@@ -45,21 +55,29 @@ const get: ApiGet = async (path, params) => {
   } catch {
     /* not JSON */
   }
-  if (!res.ok) {
-    const msg = json?.message || text.slice(0, 200) || `HTTP ${res.status}`;
-    throw new Error(`The Odds API ${path.split('/').slice(0, 3).join('/')} answered ${res.status}: ${msg}`);
-  }
+  if (!res.ok) throw new Error(`The Odds API answered ${res.status}: ${json?.message || text.slice(0, 200)}`);
   return { json, remaining: num(res.headers.get('x-requests-remaining')), used: num(res.headers.get('x-requests-used')) };
 };
 
-const data = await runRobot({ key, prev, now: Date.now(), get });
-mkdirSync(dirname(outPath), { recursive: true });
-writeFileSync(outPath, JSON.stringify(data));
+let espnCalls = 0;
+const espn: EspnGet = async (path, params) => {
+  if (espnCalls++) await sleep(250); // be gentle with the public feed
+  const url = new URL(ESPN_BASE + path);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+  const res = await fetchWithRetry(url, 'the match feed');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+};
+
+const { data, state } = await runRobot({ key, prev: readJson('live.json'), prevState: readJson('robot-state.json'), now: Date.now(), get, espn });
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, 'live.json'), JSON.stringify(data));
+writeFileSync(join(outDir, 'robot-state.json'), JSON.stringify(state));
 for (const line of data.status.log) console.log(line);
 const upcoming = data.fixtures.filter((f) => f.status === 'scheduled');
 console.log(
-  `Wrote ${data.fixtures.length} fixtures (${upcoming.length} upcoming, ${upcoming.filter((f) => f.selections.length).length} with odds); ` +
-    `credits used this run: ${data.status.spent}, remaining: ${data.status.remaining ?? '?'}`,
+  `Wrote ${data.fixtures.length} fixtures (${upcoming.length} upcoming, ${upcoming.filter((f) => f.selections.length).length} priced); ` +
+    `feed requests: ${espnCalls}; history: ${Object.keys(state.matches).length} matches, ${Object.keys(state.names).length} players`,
 );
-if (data.status.error && !data.status.noKey) console.log(`::warning::Data robot: ${data.status.error}`);
-if (data.status.noKey) console.log('::notice::Data robot: add the ODDS_API_KEY secret to fetch real matches (see README).');
+if (data.status.error) console.log(`::warning::Data robot: ${data.status.error}`);
+if (data.status.oddsError) console.log(`::warning::Data robot (odds): ${data.status.oddsError}`);

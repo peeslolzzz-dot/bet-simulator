@@ -8,6 +8,7 @@ import type { MarketType, ModelParams, Outcome, Selection } from './types';
    OU:<line>:O | OU:<line>:U          e.g. OU:2.5:O
    AH:H:<line> | AH:A:<line>          line is the handicap applied to that team, e.g. AH:H:-0.25, AH:A:+0.25
    BTTS:Y | BTTS:N
+   SC:…, COR:…, CRD:…                 goalscorer, corner and card markets (see props.ts)
 */
 
 export function fmtLine(x: number): string {
@@ -24,6 +25,8 @@ export interface ParsedKey {
   market: MarketType;
   side: string; // H/D/A, O/U, Y/N
   line?: number;
+  /** Player id (goalscorer markets). */
+  player?: string;
 }
 
 export function parseKey(key: string): ParsedKey {
@@ -37,6 +40,11 @@ export function parseKey(key: string): ParsedKey {
       return { market: 'AH', side: p[1], line: Number(p[2]) };
     case 'BTTS':
       return { market: 'BTTS', side: p[1] };
+    case 'SC':
+      return { market: 'SC', side: p[1], player: p.slice(2).join(':') };
+    case 'COR':
+    case 'CRD':
+      return p[1] === 'MOST' ? { market: p[0], side: p[2] } : { market: p[0], side: p[2], line: Number(p[1]) };
   }
   throw new Error('Unknown selection key ' + key);
 }
@@ -51,6 +59,9 @@ export function groupOf(key: string): string {
   const k = parseKey(key);
   if (k.market === 'OU') return `OU:${k.line}`;
   if (k.market === 'AH') return `AH:${fmtLine(k.side === 'H' ? k.line! : -k.line!)}`;
+  // one goalscorer selection per player; one selection per corner / card line
+  if (k.market === 'SC') return `SC:${k.player}`;
+  if (k.market === 'COR' || k.market === 'CRD') return k.line === undefined ? `${k.market}:MOST` : `${k.market}:${k.line}`;
   return k.market;
 }
 
@@ -60,6 +71,7 @@ export function counterpartOf(key: string): string | null {
   if (k.market === 'OU') return keyOU(k.line!, k.side === 'O' ? 'U' : 'O');
   if (k.market === 'AH') return keyAH(k.side === 'H' ? 'A' : 'H', -k.line!);
   if (k.market === 'BTTS') return keyBTTS(k.side === 'Y' ? 'N' : 'Y');
+  if ((k.market === 'COR' || k.market === 'CRD') && k.line !== undefined) return `${k.market}:${k.line}:${k.side === 'O' ? 'U' : 'O'}`;
   return null;
 }
 
@@ -116,7 +128,11 @@ export function evaluate(key: string, h: number, a: number): Outcome {
       return asian(diff, line4);
     }
   }
+  throw new Error(`${key} is not settled by the score alone`);
 }
+
+/** Markets settled by the final score alone (the others need match stats). */
+export const isScoreKey = (key: string) => /^(1X2|OU|AH|BTTS):/.test(key);
 
 /** Settlement factor: amount returned per unit staked. */
 export function factorOf(o: Outcome | 'V', odds: number): number {

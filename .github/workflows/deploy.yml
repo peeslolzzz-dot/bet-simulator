@@ -1,6 +1,7 @@
 name: Deploy to GitHub Pages
 
-# Builds the app, runs the data robot (fixtures, odds and results from The Odds API) and
+# Builds the app, runs the data robot (matches, results and player stats from ESPN's public
+# feed; optional bookmaker prices from The Odds API) and
 # publishes everything to the gh-pages branch, which GitHub Pages serves.
 # Runs on every push to main, every 3 hours, and on demand (Actions → Run workflow).
 on:
@@ -33,13 +34,16 @@ jobs:
       - run: npm run build
       - name: Get the previously published data
         run: |
+          mkdir -p "$RUNNER_TEMP/prev"
           if git fetch -q --depth=1 origin gh-pages; then
-            git show FETCH_HEAD:data/live.json > "$RUNNER_TEMP/prev.json" 2>/dev/null || echo "No previous data"
+            for f in live.json robot-state.json; do
+              git show "FETCH_HEAD:data/$f" > "$RUNNER_TEMP/prev/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/prev/$f"
+            done
           fi
       - name: Run the data robot
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-        run: npx vite-node scripts/robot.ts "$RUNNER_TEMP/prev.json" dist/data/live.json
+        run: npx vite-node scripts/robot.ts "$RUNNER_TEMP/prev" dist/data
       - name: Publish to gh-pages
         run: |
           cd dist

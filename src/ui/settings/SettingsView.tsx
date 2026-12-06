@@ -386,7 +386,6 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
   const info = useLiveQuery(() => kvGet<FeedInfo>('robot:info'), [now]);
   const st = info?.status;
   const stale = info && now - info.generatedAt > 12 * 3600_000;
-  const needsSetup = !info || st?.noKey;
   return (
     <div className="space-y-3">
       <div className="space-y-1 text-xs text-muted">
@@ -394,6 +393,7 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
           <>
             <p className="num">{t('settings.robotPublished', { time: f.dateTime(info.generatedAt) })}</p>
             <p className="num">{t('settings.robotChecked', { time: f.dateTime(info.checkedAt) })}</p>
+            <p>{st?.hasOddsKey ? t('settings.robotOddsMarket') : t('settings.robotOddsModel')}</p>
             {st?.remaining !== undefined && <p className="num">{t('settings.robotCredits', { n: st.remaining })}</p>}
             {!!st?.activeLeagues?.length && (
               <p>{t('settings.robotInSeason', { list: st.activeLeagues.map((c) => LEAGUES.find((l) => l.code === c)?.name ?? c).join(', ') })}</p>
@@ -402,13 +402,17 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
         ) : (
           <p>{t('settings.robotNoData')}</p>
         )}
-        {st?.noKey && <p className="text-warn">{t('settings.robotNoKey')}</p>}
-        {st?.error && !st.noKey && (
+        {st?.error && (
           <p className="text-loss">
             {t('settings.robotProblem')}: {st.error}
           </p>
         )}
-        {stale && !st?.noKey && <p className="text-warn">{t('settings.robotStale')}</p>}
+        {st?.oddsError && (
+          <p className="text-warn">
+            {t('settings.robotOddsProblem')}: {st.oddsError}
+          </p>
+        )}
+        {stale && <p className="text-warn">{t('settings.robotStale')}</p>}
         {lastErr && (
           <p className="text-loss">
             {t('settings.lastError')}: {lastErr.message}
@@ -418,8 +422,9 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
       <Button variant="outline" size="sm" onClick={() => onRefresh()}>
         {t('settings.refreshNow')}
       </Button>
-      <details open={needsSetup} className="rounded-xl border border-line p-3">
+      <details className="rounded-xl border border-line p-3">
         <summary className="cursor-pointer text-sm font-medium">{t('settings.robotSetup')}</summary>
+        <p className="mt-2 text-sm text-muted">{t('settings.robotSetupIntro')}</p>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted">
           <li>{t('settings.robotStep1')}</li>
           <li>{t('settings.robotStep2')}</li>

@@ -5,7 +5,10 @@
 //  - If no result can be found 4 days after kick-off the leg is void ("result unavailable").
 //  - Accumulators: void legs count as odds 1.00; half results use the half-win / half-loss factor.
 //  - Bet Builder: every selection must win; the whole builder is void if the match is void.
-import { evaluate, factorOf } from './markets';
+//  - Goalscorer, corner and card markets settle on match stats (see props.ts). A player who does
+//    not take part makes his selection void; in a Bet Builder that voids the whole builder.
+import { evaluate, factorOf, isScoreKey } from './markets';
+import { evaluateProp } from './props';
 import type { Bet, BetLeg, BetOutcome, Fixture, LegResult } from './types';
 
 export const H = 3600_000;
@@ -22,11 +25,17 @@ export function resolveLeg(leg: BetLeg, fx: Fixture | undefined, now: number): {
   if (fx) {
     if (fx.status === 'finished' && fx.score) {
       const { home: h, away: a } = fx.score;
+      const res = leg.sels.map((s) => (isScoreKey(s.key) ? evaluate(s.key, h, a) : evaluateProp(s.key, fx.stats)));
       if (leg.builder) {
-        const all = leg.sels.every((s) => evaluate(s.key, h, a) === 'W');
-        return all ? { result: 'W', factor: leg.odds } : { result: 'L', factor: 0 };
+        // a known loss settles at once; otherwise wait for every selection
+        if (res.some((r) => r === 'L')) return { result: 'L', factor: 0 };
+        if (res.some((r) => r === null)) return now - leg.kickoff > RESULT_TIMEOUT_MS ? voidRes : null;
+        if (res.some((r) => r === 'V')) return voidRes;
+        return { result: 'W', factor: leg.odds };
       }
-      const o = evaluate(leg.sels[0].key, h, a);
+      const o = res[0];
+      if (o === null) return now - leg.kickoff > RESULT_TIMEOUT_MS ? voidRes : null;
+      if (o === 'V') return voidRes;
       return { result: o, factor: factorOf(o, leg.odds) };
     }
     if (fx.status === 'cancelled' || fx.status === 'abandoned' || fx.status === 'awarded') return voidRes;

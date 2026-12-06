@@ -1,99 +1,218 @@
 import { describe, expect, it } from 'vitest';
-import { HOUSE_EDGE, devig } from '../core/markets';
-import { runRobot, type ApiGet } from './robot';
+import { devig, HOUSE_EDGE } from '../core/markets';
+import { nameSim, parseEvent } from './espn';
+import { runRobot, type ApiGet, type EspnGet } from './robot';
 
 const H = 3600_000;
+const D = 24 * H;
 const NOW = Date.UTC(2026, 11, 6, 10, 0, 0);
-const sec = (t: number) => Math.floor(t / 1000);
+const iso = (t: number) => new Date(t).toISOString();
 
-function book(home: string, away: string, h: number, d: number, a: number, over = 1.9, under = 1.95) {
+const TEAMS: Record<string, string> = { '359': 'Arsenal', '363': 'Chelsea', '367': 'Tottenham Hotspur', '357': 'Leeds United' };
+const team = (id: string) => ({ id, displayName: TEAMS[id] });
+
+function event(id: string, t: number, h: string, a: string, score?: [number, number], scorers: [string, string, number][] = []) {
+  const done = !!score;
   return {
-    key: 'bm',
-    markets: [
-      { key: 'h2h', outcomes: [{ name: home, price: h }, { name: away, price: a }, { name: 'Draw', price: d }] },
-      { key: 'totals', outcomes: [{ name: 'Over', price: over, point: 2.5 }, { name: 'Under', price: under, point: 2.5 }] },
+    id,
+    date: iso(t),
+    status: { type: { name: done ? 'STATUS_FULL_TIME' : 'STATUS_SCHEDULED', state: done ? 'post' : 'pre', completed: done } },
+    competitions: [
+      {
+        competitors: [
+          { homeAway: 'home', team: team(h), score: done ? String(score![0]) : '0' },
+          { homeAway: 'away', team: team(a), score: done ? String(score![1]) : '0' },
+        ],
+        details: scorers.map(([teamId, player, min]) => ({
+          type: { text: 'Goal' },
+          scoringPlay: true,
+          ownGoal: false,
+          team: { id: teamId },
+          clock: { value: min * 60, displayValue: `${min}'` },
+          athletesInvolved: [{ id: player, displayName: 'P' + player }],
+        })),
+      },
     ],
   };
 }
 
-/** A fake Odds API with one EPL match tomorrow and one finished yesterday. */
-function fakeApi(opts: { remaining?: number; failOdds?: boolean } = {}) {
-  let remaining = opts.remaining ?? 400;
-  const calls: string[] = [];
-  const upcoming = { id: 'up1', commence_time: sec(NOW + 20 * H), home_team: 'Arsenal', away_team: 'Chelsea' };
-  const past = { id: 'old1', commence_time: sec(NOW - 20 * H), home_team: 'Spurs', away_team: 'Leeds' };
-  const get: ApiGet = async (path) => {
-    calls.push(path);
-    if (path === '/sports') return { json: [{ key: 'soccer_epl', active: true }, { key: 'soccer_norway_eliteserien', active: false }], remaining };
-    if (path.endsWith('/events')) return { json: path.includes('soccer_epl') ? [upcoming] : [], remaining };
-    if (path.endsWith('/odds')) {
-      if (opts.failOdds) throw new Error('boom');
-      remaining -= 2;
-      // a very thin market (about 1.5 % margin): the house edge must be added on top
-      return { json: [{ ...upcoming, bookmakers: [book('Arsenal', 'Chelsea', 2.1, 3.6, 3.75, 1.98, 1.98)] }], remaining };
-    }
-    if (path.endsWith('/scores')) {
-      remaining -= 2;
-      return {
-        json: [{ ...past, completed: true, scores: [{ name: 'Spurs', score: '2' }, { name: 'Leeds', score: '1' }] }],
-        remaining,
-      };
-    }
-    throw new Error('unexpected ' + path);
+/** A season of past matches between the four teams; the "9" of each team scores most goals. */
+const ids = Object.keys(TEAMS);
+const past: { id: string; t: number; h: string; a: string; s: [number, number] }[] = [];
+for (let i = 0; i < 36; i++) {
+  const h = ids[i % 4],
+    a = ids[(i + 1 + Math.floor(i / 4)) % 4];
+  if (h === a) continue;
+  const strong = (x: string) => (x === '359' ? 2 : x === '363' ? 1.5 : 1);
+  past.push({ id: `old${i}`, t: NOW - (200 - i * 5) * D, h, a, s: [Math.floor((1.6 * strong(h)) / strong(a) + (i % 3) * 0.4), Math.floor((1.1 * strong(a)) / strong(h) + (i % 2) * 0.5)] });
+}
+const yesterday = { id: 'e0', t: NOW - 20 * H, h: '367', a: '357', s: [2, 1] as [number, number] };
+
+function summary(m: { h: string; a: string; s: [number, number] }) {
+  const roster = (teamId: string, goals: number) => ({
+    team: { id: teamId },
+    roster: [
+      { athlete: { id: `${teamId}-9`, displayName: `${TEAMS[teamId]} Striker` }, starter: true, stats: [{ name: 'totalGoals', value: Math.ceil(goals * 0.7) }] },
+      { athlete: { id: `${teamId}-7`, displayName: `${TEAMS[teamId]} Winger` }, starter: true, stats: [{ name: 'totalGoals', value: goals - Math.ceil(goals * 0.7) }] },
+      { athlete: { id: `${teamId}-4`, displayName: `${TEAMS[teamId]} Defender` }, starter: true, stats: [{ name: 'totalGoals', value: 0 }] },
+      { athlete: { id: `${teamId}-12`, displayName: `${TEAMS[teamId]} Bench` }, starter: false, subbedIn: { didSub: false }, stats: [] },
+    ],
+  });
+  const stats = (c: number, y: number) => [
+    { name: 'wonCorners', displayValue: String(c) },
+    { name: 'yellowCards', displayValue: String(y) },
+    { name: 'redCards', displayValue: '0' },
+  ];
+  return {
+    boxscore: { teams: [{ team: { id: m.h }, statistics: stats(6, 2) }, { team: { id: m.a }, statistics: stats(4, 3) }] },
+    rosters: [roster(m.h, m.s[0]), roster(m.a, m.s[1])],
   };
-  return { get, calls, past };
 }
 
+function fakeEspn(opts: { down?: boolean } = {}) {
+  const calls: string[] = [];
+  const espn: EspnGet = async (path, params) => {
+    calls.push(path);
+    if (opts.down) throw new Error('HTTP 503');
+    if (path === '/eng.1/scoreboard') {
+      const [from] = String(params.dates).split('-');
+      const fromT = Date.UTC(+from.slice(0, 4), +from.slice(4, 6) - 1, +from.slice(6, 8));
+      if (fromT > NOW - 5 * D)
+        return {
+          events: [
+            event('e1', NOW + 20 * H, '359', '363'),
+            event(yesterday.id, yesterday.t, yesterday.h, yesterday.a, yesterday.s, [
+              ['367', '367-9', 12],
+              ['357', '357-9', 40],
+              ['367', '367-7', 77],
+            ]),
+          ],
+        };
+      return { events: past.filter((m) => m.t >= fromT && m.t < fromT + 31 * D).map((m) => event(m.id, m.t, m.h, m.a, m.s)) };
+    }
+    if (path === '/eng.1/summary') {
+      const id = String(params.event);
+      const m = id === 'e0' ? yesterday : past.find((x) => x.id === id)!;
+      return summary(m);
+    }
+    if (path.endsWith('/scoreboard')) return { events: [] };
+    throw new Error('unexpected ' + path);
+  };
+  return { espn, calls };
+}
+
+const noOdds: ApiGet = async () => {
+  throw new Error('should not be called');
+};
+
+async function runUntilCaughtUp(espn: EspnGet, get: ApiGet = noOdds, key?: string) {
+  let prev = null,
+    prevState = null;
+  let out;
+  // history is loaded in chunks over a few runs
+  for (let i = 0; i < 4; i++) {
+    out = await runRobot({ key, prev, prevState, now: NOW + i * 60_000, get, espn });
+    prev = out.data as any;
+    prevState = out.state as any;
+  }
+  return out!;
+}
+
+describe('ESPN parsing', () => {
+  it('reads events, statuses and regular-time scores', () => {
+    const ev = parseEvent(event('x', NOW, '359', '363', [2, 1], [['359', 'a', 10]]))!;
+    expect(ev.status).toBe('finished');
+    expect(ev.score).toEqual({ home: 2, away: 1 });
+    const aet = event('y', NOW, '359', '363', [3, 2], [
+      ['359', 'a', 10],
+      ['363', 'b', 50],
+      ['359', 'a', 100],
+      ['363', 'c', 110],
+      ['359', 'a', 115],
+    ]);
+    (aet.status.type as any).name = 'STATUS_FINAL_AET';
+    expect(parseEvent(aet)!.score).toEqual({ home: 1, away: 1 });
+    expect(parseEvent({ id: 'z' })).toBeNull();
+  });
+
+  it('matches team names from different sources', () => {
+    expect(nameSim('Wolverhampton Wanderers', 'Wolves')).toBeGreaterThanOrEqual(0.5);
+    expect(nameSim('Brighton & Hove Albion', 'Brighton and Hove Albion')).toBe(1);
+    expect(nameSim('Bayern Munich', 'FC Bayern München')).toBeGreaterThanOrEqual(0.5);
+    expect(nameSim('Arsenal', 'Chelsea')).toBe(0);
+  });
+});
+
 describe('data robot', () => {
-  it('without a key keeps old data and reports it', async () => {
-    const { get, calls } = fakeApi();
-    const d = await runRobot({ key: '', prev: null, now: NOW, get });
-    expect(d.status.noKey).toBe(true);
-    expect(calls).toEqual([]);
+  it('builds fixtures with model odds, goalscorers, corners and cards without any key', async () => {
+    const { espn } = fakeEspn();
+    const { data, state } = await runUntilCaughtUp(espn);
+    expect(data.status.error).toBeUndefined();
+    expect(Object.keys(state.matches).length).toBeGreaterThan(20);
+    const up = data.fixtures.find((f) => f.id === 'es:e1')!;
+    expect(up.status).toBe('scheduled');
+    const odds = ['1X2:H', '1X2:D', '1X2:A'].map((k) => up.selections.find((s) => s.key === k)!.odds);
+    expect(devig(odds).overround).toBeGreaterThanOrEqual(HOUSE_EDGE);
+    // Arsenal are the stronger side in the fake season
+    expect(odds[0]).toBeLessThan(odds[2]);
+    expect(up.players!.map((p) => p.name)).toContain('Arsenal Striker');
+    expect(up.players!.some((p) => p.name.includes('Defender'))).toBe(false); // never scores
+    expect(up.selections.some((s) => s.key === `SC:3:359-9`)).toBe(true);
+    expect(up.selections.some((s) => s.key.startsWith('COR:') )).toBe(true);
+    expect(up.selections.some((s) => s.key.startsWith('CRD:'))).toBe(true);
+
+    const done = data.fixtures.find((f) => f.id === 'es:e0')!;
+    expect(done.status).toBe('finished');
+    expect(done.score).toEqual({ home: 2, away: 1 });
+    expect(done.stats?.first).toBe('367-9');
+    expect(done.stats?.corners).toEqual({ home: 6, away: 4 });
+    expect(done.stats?.cards).toEqual({ home: 2, away: 3 });
+    expect(done.stats?.played).toContain('357-9');
+    expect(done.stats?.played).not.toContain('357-12'); // unused substitute
   });
 
-  it('fetches fixtures and odds with the house edge, then results', async () => {
-    const api = fakeApi();
-    const d1 = await runRobot({ key: 'k', prev: null, now: NOW, get: api.get });
-    expect(d1.status.error).toBeUndefined();
-    expect(d1.status.activeLeagues).toEqual(['EPL']);
-    const fx = d1.fixtures.find((f) => f.id === 'oa:up1')!;
-    expect(fx.status).toBe('scheduled');
-    const odds = ['1X2:H', '1X2:D', '1X2:A'].map((k) => fx.selections.find((s) => s.key === k)!.odds);
-    expect(devig(odds).overround).toBeGreaterThanOrEqual(HOUSE_EDGE - 0.002);
-    const ou = ['OU:2.5:O', 'OU:2.5:U'].map((k) => fx.selections.find((s) => s.key === k)!.odds);
-    expect(devig(ou).overround).toBeGreaterThanOrEqual(HOUSE_EDGE - 0.002);
-    expect(fx.selections.some((s) => s.key.startsWith('BTTS'))).toBe(true);
-
-    // the finished match from an earlier run gets its result
-    const prev = {
-      ...d1,
-      fixtures: [
-        ...d1.fixtures,
-        { id: 'oa:old1', source: 'oddsapi' as const, league: 'EPL' as const, kickoff: NOW - 20 * H, home: { id: 'Spurs', name: 'Spurs' }, away: { id: 'Leeds', name: 'Leeds' }, status: 'live' as const, selections: [], updatedAt: NOW - 20 * H },
-      ],
+  it('uses bookmaker prices when an odds key is set', async () => {
+    const { espn } = fakeEspn();
+    let remaining = 400;
+    const get: ApiGet = async (path) => {
+      if (path === '/sports') return { json: [{ key: 'soccer_epl', active: true }], remaining };
+      if (path.endsWith('/odds'))
+        return {
+          json: [
+            {
+              id: 'oa1',
+              commence_time: Math.floor((NOW + 20 * H) / 1000),
+              home_team: 'Arsenal',
+              away_team: 'Chelsea',
+              bookmakers: [
+                {
+                  key: 'bm',
+                  markets: [
+                    { key: 'h2h', outcomes: [{ name: 'Arsenal', price: 1.6 }, { name: 'Chelsea', price: 5.5 }, { name: 'Draw', price: 4.0 }] },
+                    { key: 'totals', outcomes: [{ name: 'Over', price: 1.8, point: 2.5 }, { name: 'Under', price: 2.0, point: 2.5 }] },
+                  ],
+                },
+              ],
+            },
+          ],
+          remaining: (remaining -= 2),
+        };
+      throw new Error(path);
     };
-    const d2 = await runRobot({ key: 'k', prev, now: NOW + 30 * 60_000, get: api.get });
-    const old = d2.fixtures.find((f) => f.id === 'oa:old1')!;
-    expect(old.status).toBe('finished');
-    expect(old.score).toEqual({ home: 2, away: 1 });
-    // odds were fetched 30 minutes ago, so they are not fetched again
-    expect(api.calls.filter((c) => c.endsWith('/odds')).length).toBe(1);
+    const { data } = await runUntilCaughtUp(espn, get, 'k');
+    const up = data.fixtures.find((f) => f.id === 'es:e1')!;
+    const h = up.selections.find((s) => s.key === '1X2:H')!;
+    expect(h.src).toBe('market');
+    expect(h.odds).toBeLessThanOrEqual(1.6);
+    expect(up.selections.some((s) => s.key.startsWith('SC:'))).toBe(true);
+    expect(data.status.remaining).toBe(398);
   });
 
-  it('stays within the daily share of credits', async () => {
-    const api = fakeApi({ remaining: 20 }); // 20 credits for 26 days → no odds today
-    const d = await runRobot({ key: 'k', prev: null, now: NOW, get: api.get });
-    expect(api.calls.some((c) => c.endsWith('/odds'))).toBe(false);
-    expect(d.fixtures.find((f) => f.id === 'oa:up1')!.selections).toEqual([]);
-    expect(d.status.log.join('\n')).toMatch(/daily credit share/);
-  });
-
-  it('keeps what it has when the API fails', async () => {
-    const ok = await runRobot({ key: 'k', prev: null, now: NOW, get: fakeApi().get });
-    const bad = await runRobot({ key: 'k', prev: ok, now: NOW + 7 * H, get: fakeApi({ failOdds: true }).get });
-    expect(bad.status.error).toBe('boom');
-    expect(bad.status.okAt).toBe(NOW);
-    expect(bad.fixtures.find((f) => f.id === 'oa:up1')!.selections.length).toBeGreaterThan(0);
+  it('keeps the last good data when the match feed is down', async () => {
+    const ok = await runUntilCaughtUp(fakeEspn().espn);
+    const bad = await runRobot({ prev: ok.data, prevState: ok.state, now: NOW + 3 * H, get: noOdds, espn: fakeEspn({ down: true }).espn });
+    expect(bad.data.status.error).toBeTruthy();
+    expect(bad.data.status.okAt).toBe(ok.data.status.okAt);
+    expect(bad.data.fixtures.find((f) => f.id === 'es:e1')!.selections.length).toBeGreaterThan(0);
   });
 });

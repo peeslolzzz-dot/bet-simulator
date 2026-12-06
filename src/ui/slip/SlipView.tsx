@@ -4,7 +4,7 @@ import { LEAGUE } from '../../core/leagues';
 import { buildLeg, combine, MAX_ACCA_LEGS, MAX_ACCA_ODDS, MIN_STAKE, parseProb, parseStake, round2 } from '../../core/slipcalc';
 import type { Bet, Fixture } from '../../core/types';
 import { checkLimits, placeBets, todayUsage, type DayUsage } from '../../data/sync';
-import { selLabel, useI18n } from '../../i18n';
+import { playerName, selLabel, useI18n } from '../../i18n';
 import { nowFor, useSettings } from '../../state/settings';
 import { useSlip } from '../../state/slip';
 import { Badge, Button, Empty, Segmented, cx, useToasts } from '../kit';
@@ -137,7 +137,7 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
               <ul className="mt-1.5 space-y-1">
                 {item.keys.map((k) => (
                   <li key={k} className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{selLabel(t, k, home, away, lang)}</span>
+                    <span className="truncate font-medium">{selLabel(t, k, home, away, lang, playerName(fx, k))}</span>
                     <span className="flex items-center gap-2">
                       {!builder && <OddsCell seen={item.seen[k]} cur={c.current[k]} />}
                       {builder && (

@@ -47,7 +47,8 @@ export function buildLeg(item: SlipItemLike, fx: Fixture | undefined, now: numbe
     const s = fx.selections.find((x) => x.key === key);
     if (!s) return { error: 'unavailable', current, changed: false };
     current[key] = s.odds;
-    sels.push({ key, market: marketOf(key), odds: s.odds, fair: s.fair, src: s.src });
+    const name = key.startsWith('SC:') ? fx.players?.find((p) => p.id === key.slice(key.indexOf(':', 3) + 1))?.name : undefined;
+    sels.push({ key, market: marketOf(key), odds: s.odds, fair: s.fair, src: s.src, ...(name ? { name } : {}) });
   }
   const base = {
     fixtureId: fx.id,

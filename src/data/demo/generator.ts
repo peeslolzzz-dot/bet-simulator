@@ -3,8 +3,9 @@
 import { LEAGUE, seasonYear } from '../../core/leagues';
 import { MAX_GOALS, scoreMatrix } from '../../core/model';
 import { modelSelections } from '../../core/markets';
+import { propSelections } from '../../core/props';
 import { MATCH_DURATION_MS } from '../../core/settle';
-import type { Fixture, LeagueCode, ModelParams } from '../../core/types';
+import type { Fixture, LeagueCode, MatchStats, ModelParams, Player, PropModel } from '../../core/types';
 import { DEMO_TEAMS } from './teams';
 
 // ---------- seeded randomness ----------
@@ -207,6 +208,63 @@ function simulate(raw: RawFixture): { home: number; away: number } | 'postponed'
   return res;
 }
 
+// ---------- players, corners and cards (fictional) ----------
+const FIRST = 'ABDEFHJKLMNOPRSTV';
+const LAST = ['Berg', 'Halvorsen', 'Moreno', 'Ricci', 'Keller', 'Okafor', 'Lindqvist', 'Duarte', 'Novak', 'Brandt', 'Ferreira', 'Kowalski', 'Mensah', 'Santos', 'Vidal', 'Larsen', 'Rossi', 'Weber', 'Costa', 'Jensen', 'Marin', 'Ndiaye', 'Petrov', 'Haugen', 'Silva', 'Fischer', 'Romero', 'Dahl', 'Conti', 'Ortega'];
+const SHARES = [0.3, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04];
+
+function demoPlayers(team: string, side: 'H' | 'A', season: number): Player[] {
+  const r = rng(`players:${team}:${season}`);
+  const used = new Set<string>();
+  return SHARES.map((share, i) => {
+    let name = '';
+    do name = `${FIRST[Math.floor(r() * FIRST.length)]}. ${LAST[Math.floor(r() * LAST.length)]}`;
+    while (used.has(name));
+    used.add(name);
+    return { id: `${slug(team)}-${season}-${i}`, name, team: side, share: Math.round(share * (0.85 + r() * 0.3) * 1000) / 1000 };
+  });
+}
+
+function poisSample(l: number, u: number): number {
+  let k = 0,
+    p = Math.exp(-l),
+    c = p;
+  while (u > c && k < 40) {
+    k++;
+    p = (p * l) / k;
+    c += p;
+  }
+  return k;
+}
+
+function simulateStats(raw: RawFixture, score: { home: number; away: number }, players: Player[], props: PropModel): MatchStats {
+  const r = rng(`stats:${raw.id}`);
+  const played = players.filter(() => r() > 0.08).map((p) => p.id);
+  const goals: Record<string, number> = {};
+  const order: (string | null)[] = [];
+  const scorer = (side: 'H' | 'A') => {
+    let u = r();
+    for (const p of players.filter((x) => x.team === side)) {
+      u -= p.share;
+      if (u < 0) return played.includes(p.id) ? p.id : null;
+    }
+    return null; // a player not offered, or an own goal
+  };
+  const seq = [...Array(score.home).fill('H'), ...Array(score.away).fill('A')].sort(() => r() - 0.5) as ('H' | 'A')[];
+  for (const side of seq) {
+    const id = scorer(side);
+    order.push(id);
+    if (id) goals[id] = (goals[id] ?? 0) + 1;
+  }
+  return {
+    goals,
+    played,
+    first: order.find((x) => x !== null) ?? null,
+    corners: { home: poisSample(props.corners!.h, r()), away: poisSample(props.corners!.a, r()) },
+    cards: { home: poisSample(props.cards!.h, r()), away: poisSample(props.cards!.a, r()) },
+  };
+}
+
 function toFixture(raw: RawFixture, now: number, withOdds: boolean): Fixture {
   const sim = simulate(raw);
   const postponed = sim === 'postponed';
@@ -230,9 +288,18 @@ function toFixture(raw: RawFixture, now: number, withOdds: boolean): Fixture {
     updatedAt: now,
     round: String(raw.round),
   };
-  if (status === 'finished' && sim !== 'postponed') fx.score = sim;
+  const season = Number(raw.id.split(':')[2]) || 0;
+  fx.players = [...demoPlayers(raw.home, 'H', season), ...demoPlayers(raw.away, 'A', season)];
+  fx.props = {
+    corners: { h: 4.1 + 0.9 * model.lh, a: 3.7 + 0.9 * model.la },
+    cards: { h: Math.max(1, 2.1 - 0.25 * (model.lh - model.la)), a: Math.max(1, 2.3 + 0.25 * (model.lh - model.la)) },
+  };
+  if (status === 'finished' && sim !== 'postponed') {
+    fx.score = sim;
+    fx.stats = simulateStats(raw, sim, fx.players, fx.props);
+  }
   if (withOdds && status === 'scheduled') {
-    fx.selections = modelSelections(model, margin).map((s) => ({ ...s, src: 'market' as const }));
+    fx.selections = [...modelSelections(model, margin).map((s) => ({ ...s, src: 'market' as const })), ...propSelections(fx)];
     fx.oddsUpdatedAt = now;
   }
   return fx;

@@ -16,11 +16,12 @@ export const FEED_URL = () => `${import.meta.env.BASE_URL}data/live.json`;
 export async function refreshFromRobot(now: number): Promise<{ fixtures: number; withOdds: number; info: FeedInfo }> {
   let res: Response;
   try {
-    res = await fetch(`${FEED_URL()}?t=${Math.floor(now / 60_000)}`, { cache: 'no-store' });
+    // 'no-cache' revalidates with the server (ETag), so an unchanged file is not downloaded again
+    res = await fetch(FEED_URL(), { cache: 'no-cache' });
   } catch {
     throw new ApiError('network', 'Could not load the match data. Check your internet connection.');
   }
-  if (res.status === 404) throw new ApiError('other', 'No match data published yet. The GitHub data robot has not run – see the setup steps in Settings.');
+  if (res.status === 404) throw new ApiError('other', 'No match data published yet. The data robot runs on GitHub every 3 hours.');
   if (!res.ok) throw new ApiError('other', `Could not load the match data (HTTP ${res.status}).`);
   let data: LiveData;
   try {

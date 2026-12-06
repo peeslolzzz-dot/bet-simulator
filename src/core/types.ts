@@ -2,8 +2,8 @@
 
 export type Profile = 'demo' | 'live';
 export type LeagueCode = 'EPL' | 'UCL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'ELITE';
-export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS';
-export type DataSource = 'demo' | 'apifootball' | 'oddsapi';
+export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'SC' | 'COR' | 'CRD';
+export type DataSource = 'demo' | 'apifootball' | 'oddsapi' | 'espn';
 
 export type FixtureStatus =
   | 'scheduled'
@@ -33,6 +33,33 @@ export interface ModelParams {
   rho: number; // Dixon–Coles low-score correlation
 }
 
+/** A player offered in goalscorer markets. */
+export interface Player {
+  id: string;
+  name: string;
+  team: 'H' | 'A';
+  /** Share of the team's goals this player scores when he plays (0..1). */
+  share: number;
+}
+
+/** Expected corners and cards per team, used to price those markets. */
+export interface PropModel {
+  corners?: { h: number; a: number };
+  cards?: { h: number; a: number };
+}
+
+/** Match details used to settle goalscorer, corner and card markets. */
+export interface MatchStats {
+  corners?: { home: number; away: number };
+  cards?: { home: number; away: number };
+  /** Goals per player id (own goals excluded). */
+  goals?: Record<string, number>;
+  /** First goalscorer (own goals do not count); null when no player scored. */
+  first?: string | null;
+  /** Ids of players who took part (started or came on). */
+  played?: string[];
+}
+
 export interface Fixture {
   id: string;
   source: DataSource;
@@ -49,6 +76,9 @@ export interface Fixture {
   margin?: number;
   oddsUpdatedAt?: number;
   updatedAt: number;
+  players?: Player[];
+  props?: PropModel;
+  stats?: MatchStats;
   round?: string;
   ref?: Record<string, string | number>;
 }
@@ -63,6 +93,8 @@ export interface BetSel {
   odds: number;
   fair: number;
   src: 'market' | 'model';
+  /** Player name for goalscorer selections. */
+  name?: string;
 }
 
 export interface BetLeg {

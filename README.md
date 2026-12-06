@@ -7,14 +7,19 @@ A risk-free alternative to sports betting. You predict real football matches wit
 ## Features
 
 - **Leagues:** Premier League, Champions League, La Liga, Serie A, Bundesliga and Eliteserien (shown only when in season).
-- **Markets:** match result (1X2), total goals (over/under), Asian handicap (including quarter lines with half-win/half-loss) and both teams to score.
+- **Markets:**
+  - match result (1X2), total goals (over/under), Asian handicap (including quarter lines with half-win/half-loss) and both teams to score
+  - **goalscorers:** anytime, first goalscorer, 2+ goals and hat-trick
+  - **corners:** total corners and most corners
+  - **cards:** total cards (each yellow and red card shown counts 1)
 - **Prediction slip:**
   - **Singles.**
   - **Accumulators:** one pick per match.
   - **Bet Builder:** several picks from the same match. Its odds come from the joint probability of the final score, so correlated picks (e.g. "Home win + Over 2.5") are priced realistically rather than multiplied. Impossible or redundant combinations are blocked.
-- **House edge:** like a real bookmaker, every price carries a margin of at least 5 %. If the market's own prices are thinner, they are shaded down, and odds are always rounded down. Over time you lose about 5 kr per 100 kr staked unless you beat the market.
+- **House edge:** like a real bookmaker, every price carries a margin: at least 5 % on match markets, 8 % on corners and cards, and 12 % on goalscorers. If bookmaker prices are thinner, they are shaded down, and odds are always rounded down. Over time you lose money unless you beat the market.
 - **Automatic settlement** on the regular-time result:
   - Postponed, cancelled or abandoned matches are void.
+  - Goalscorer markets: own goals don't count. If the player doesn't take part, the selection is void (a Bet Builder containing it is void too).
   - Void legs in accumulators count as odds 1.00.
 - **Virtual bankroll:**
   - You start with 10 000 kr.
@@ -43,29 +48,27 @@ Demo mode works immediately with no key. It shows **fictional fixtures** with re
 
 For **real matches**, use **Settings → Data source → Live data**. The default provider is **Automatic**.
 
-### Automatic: the GitHub data robot (recommended)
+### Automatic: the GitHub data robot (recommended, nothing to set up)
 
-A small robot runs on GitHub's servers every 3 hours (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`). It fetches fixtures, odds and results from The Odds API and publishes them as `data/live.json` next to the app. The app simply reads that file, so:
+A small robot runs on GitHub's servers every 3 hours (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file.
 
-- no API key is stored in the browser, and there are no connection or CORS problems;
-- the free plan (500 credits per month) is enough, because one fetch serves every device you use.
+- **Matches, results, goalscorers, corners, cards and who played** come from ESPN's public match feed. It needs no key and no account. It is an unofficial feed, so if ESPN changes it the robot may stop updating until the code is adapted; the app then keeps showing the last data and Settings shows the problem.
+- **Odds** are calculated by the app:
+  - match result, total goals, handicap and BTTS from team ratings fitted to recent results (Champions League opponents are rated with results from other European leagues);
+  - goalscorers from each player's share of his team's goals when he plays;
+  - corners and cards from each team's recent averages.
+- The robot keeps its memory (past results, player statistics) in `data/robot-state.json`. Building that history the first time takes a few runs (about half a day); until then some matches may show fewer markets.
 
-**One-time setup:**
+#### Optional: real bookmaker prices for the main markets
+
+With a free key from The Odds API, match result and total goals use real bookmaker prices (median across bookmakers, with the house edge added) instead of ratings.
 
 1. Create a free account at <https://the-odds-api.com/#get-access> (the free Starter plan). The key arrives by email.
 2. On GitHub, open this repository → **Settings → Secrets and variables → Actions → New repository secret**.
 3. Name: `ODDS_API_KEY`. Secret: paste the key. Click **Add secret**.
-4. Open the **Actions** tab → **Deploy to GitHub Pages** → **Run workflow**. Real matches appear in the app a few minutes later, then update by themselves.
+4. Open the **Actions** tab → **Deploy to GitHub Pages** → **Run workflow**.
 
-**How the robot spends its credits:**
-
-- The list of leagues in season and the list of upcoming matches are free.
-- Odds cost 2 credits per league. They are refreshed every 6 hours on the day before a match, otherwise every 1–2 days.
-- Results cost 2 credits per league. They are fetched once a round of matches is over.
-- Results always come first. Odds are only fetched within an even daily share of the credits left this month, so the robot never runs out before the month ends.
-- BTTS and Asian handicap prices come from the goals model (marked with a small blue dot).
-
-Each run's log is visible in the **Actions** tab, and **Settings** in the app shows when data was last published, the credits left and any error.
+The robot spends the free 500 credits per month carefully: 2 credits per league per odds refresh, more often close to kick-off, within an even daily share of what is left this month.
 
 > GitHub pauses scheduled workflows in repositories with no activity for 60 days. If that happens, GitHub emails you; open the Actions tab and re-enable the workflow.
 
@@ -79,7 +82,7 @@ You can instead choose **API-Football** or **The Odds API** as the provider and 
 - It may only cover past seasons ("Free plans do not have access to this season").
 - If the browser can't reach it (a network/CORS error), deploy `proxy/worker.js` as a free Cloudflare Worker. Then enter its URL under **Settings → Data source → Advanced → API base URL**.
 
-**The Odds API** in the browser works like the robot, but each browser spends its own credits. Its results are only available for 3 days. Predictions without a result after 4 days are made void and the stake is returned.
+**The Odds API** in the browser gives match result and totals only (no goalscorers, corners or cards), and each browser spends its own credits. Its results are only available for 3 days. Predictions without a result after 4 days are made void and the stake is returned.
 
 A key you paste is stored only in your browser and only sent to the provider you chose.
 
@@ -112,7 +115,8 @@ If the site does not appear, check **Settings → Pages**: the source should be 
 ```
 src/core/      odds model (Dixon–Coles), markets, Bet Builder pricing, settlement, bankroll, stats (unit-tested)
 src/data/      demo generator, robot feed, API-Football and The Odds API clients, storage, background services
-src/robot/     the GitHub data robot (budget planning, fetching, merging; unit-tested)
+src/robot/     the GitHub data robot: ESPN feed parsing, team ratings, player and corner/card stats, optional bookmaker odds (unit-tested)
+src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
 src/state/     settings and slip stores
 src/ui/        views: matches, slip, active, history, stats, settings
