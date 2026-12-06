@@ -10,23 +10,17 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          D=$(date -u +%Y%m%d); DD=$(date -u +%F)
-          get ls_day.json "https://prod-public-api.livescore.com/v1/api/app/date/soccer/$D/0?MD=1"
-          eid=$(python3 -c "
-          import json;d=json.load(open('ls_day.json'))
-          for s in d.get('Stages',[]):
-            if s.get('Cnm')=='England' and s.get('Snm')=='Premier League':
-              ev=[e for e in s['Events'] if e.get('Eps')=='FT'] or s['Events']; print(ev[0]['Eid']); break
-          " 2>/dev/null || echo 0)
-          echo "ls event $eid" >> status.txt
-          get ls_scoreboard.json "https://prod-public-api.livescore.com/v1/api/app/scoreboard/soccer/$eid?MD=1"
-          get ls_incidents.json "https://prod-public-api.livescore.com/v1/api/app/incidents/soccer/$eid?MD=1"
-          get ls_lineups.json "https://prod-public-api.livescore.com/v1/api/app/lineups/soccer/$eid?MD=1"
-          get ls_stats.json "https://prod-public-api.livescore.com/v1/api/app/statistics/soccer/$eid?MD=1"
-          get bbc.json "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?selectedEndDate=$DD&selectedStartDate=$DD&todayDate=$DD&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament-collection%3Acollated&useSdApi=false"
-          get fotmob.json "https://www.fotmob.com/api/data/matches?date=$D"
-          get sofa.json "https://api.sofascore.com/api/v1/sport/football/scheduled-events/$DD"
-          get oldb_now.json "https://api.openligadb.de/getmatchdata/bl1"
+          L=https://prod-public-api.livescore.com/v1/api/app
+          for e in 1785454; do
+            get ls_inc_$e.json "$L/incidents/soccer/$e?MD=1"
+            get ls_stat_$e.json "$L/statistics/soccer/$e?MD=1"
+            get ls_lu_$e.json "$L/lineups/soccer/$e?MD=1"
+            get ls_sb_$e.json "$L/scoreboard/soccer/$e?MD=1"
+            get ls_info_$e.json "$L/info/soccer/$e?MD=1"
+          done
+          get ls_d1.json "$L/date/soccer/20261202/0?MD=1"
+          get ls_d2.json "$L/date/soccer/20261125/0?MD=1"
+          get ls_live.json "$L/live/soccer/0?MD=1"
       - name: Save to the probe-data branch
         run: |
           cd out
