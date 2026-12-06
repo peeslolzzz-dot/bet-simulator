@@ -485,12 +485,14 @@ export async function runRobot(opts: {
     if (!target) continue;
     const at = Number(m.ref?.marketAt ?? m.oddsUpdatedAt ?? 0);
     const usable = m.selections.some((x) => x.src === 'market') && !!m.model && now - at <= MARKET_ODDS_MAX_AGE && Number(target.ref?.marketAt ?? 0) < at;
+    // keep the published copy's links to the results data (table, head-to-head)
+    const links = { ...(m.ref?.fdH ? { fdH: m.ref.fdH, fdA: m.ref.fdA! } : {}), ...(m.ref?.fdDiv ? { fdDiv: m.ref.fdDiv } : {}) };
     if (!usable) {
-      fixtures.set(target.id, { ...target, ref: { ...target.ref, twin: m.id } });
+      fixtures.set(target.id, { ...target, ...(m.h2h ? { h2h: m.h2h } : {}), ref: { ...target.ref, ...links, twin: m.id } });
       continue;
     }
     const main = m.selections.filter((x) => isScoreKey(x.key));
-    fixtures.set(target.id, { ...target, selections: main, model: m.model, margin: m.margin, oddsUpdatedAt: at, ref: { ...target.ref, marketAt: at, twin: m.id } });
+    fixtures.set(target.id, { ...target, selections: main, model: m.model, margin: m.margin, oddsUpdatedAt: at, ...(m.h2h ? { h2h: m.h2h } : {}), ref: { ...target.ref, ...links, marketAt: at, twin: m.id } });
   }
 
   if (open) mergeOpen(open);
@@ -561,6 +563,12 @@ export async function runRobot(opts: {
     // Premier League fixtures, results, scorers and cards from Fantasy Premier League
     let fplResults = 0;
     for (const x of o.fpl?.fixtures ?? []) {
+      if (x.postponed) {
+        // taken off the calendar: close the match so predictions on it are made void
+        for (const f of fixtures.values())
+          if (f.ref?.fpl === x.id && (f.status === 'scheduled' || f.status === 'live')) fixtures.set(f.id, { ...f, status: 'postponed', selections: [], updatedAt: now });
+        continue;
+      }
       if (!x.h || !x.a || x.kickoff < now - KEEP_MS || x.kickoff > now + 8 * D) continue;
       let f = findFd('EPL', x.kickoff, x.h, x.a, 30 * H);
       if (!f) {
@@ -791,7 +799,7 @@ export async function runRobot(opts: {
     } else {
       const fdH = f.ref?.fdH,
         fdA = f.ref?.fdA;
-      const xg = fdH && fdA && f.ref?.fdDiv ? expectedGoals(fdRatings, `fd:${fdH}`, `fd:${fdA}`) : expectedGoals(ratings, f.home.id, f.away.id);
+      const xg = (fdH && fdA && f.ref?.fdDiv ? expectedGoals(fdRatings, `fd:${fdH}`, `fd:${fdA}`) : null) ?? expectedGoals(ratings, f.home.id, f.away.id);
       if (!xg) {
         // no ratings (e.g. fixtures from The Odds API): keep any bookmaker prices it has
         if (!marketAt) fixtures.set(f.id, { ...f, selections: [] });

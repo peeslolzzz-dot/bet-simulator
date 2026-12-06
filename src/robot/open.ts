@@ -413,6 +413,8 @@ export interface FplFixture {
   a: string;
   started: boolean;
   finished: boolean;
+  /** No date any more (postponed). */
+  postponed?: boolean;
   score?: { home: number; away: number };
   goals?: Record<string, number>;
   played?: string[];
@@ -460,7 +462,10 @@ export function parseFpl(boot: any, fixtures: any[], lives: any[], fdNames: Iter
   const fx: FplFixture[] = [];
   for (const f of fixtures ?? []) {
     const kickoff = Date.parse(f.kickoff_time);
-    if (!isFinite(kickoff)) continue;
+    if (!isFinite(kickoff)) {
+      fx.push({ id: Number(f.id), kickoff: NaN, h: teamName.get(f.team_h) ?? '', a: teamName.get(f.team_a) ?? '', started: false, finished: false, postponed: true });
+      continue;
+    }
     const done = !!(f.finished || f.finished_provisional);
     const out: FplFixture = { id: Number(f.id), kickoff, h: teamName.get(f.team_h) ?? '', a: teamName.get(f.team_a) ?? '', started: !!f.started, finished: done };
     if (done && f.team_h_score != null && f.team_a_score != null) {

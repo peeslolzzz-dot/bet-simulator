@@ -264,12 +264,21 @@ describe('data robot', () => {
       id: 'oa:x', source: 'oddsapi' as const, league: 'EPL' as const, kickoff: NOW + 20 * H + 5 * 60_000,
       home: { id: 'Arsenal', name: 'Arsenal' }, away: { id: 'Chelsea', name: 'Chelsea FC' }, status: 'scheduled' as const, updatedAt: NOW,
       selections: [{ key: '1X2:H', odds: 1.55, fair: 0.62, src: 'market' as const }, { key: '1X2:D', odds: 4.2, fair: 0.23, src: 'market' as const }, { key: '1X2:A', odds: 6.0, fair: 0.15, src: 'market' as const }],
-      model: { lh: 2.1, la: 0.8, rho: -0.05 }, margin: 0.05, oddsUpdatedAt: NOW, ref: { marketAt: NOW },
+      model: { lh: 2.1, la: 0.8, rho: -0.05 }, margin: 0.05, oddsUpdatedAt: NOW, ref: { marketAt: NOW, fdH: 'Arsenal', fdA: 'Chelsea', fdDiv: 'E0' },
+      h2h: [{ date: NOW - 100 * D, home: 'Chelsea', away: 'Arsenal', hg: 1, ag: 1 }],
     };
     const r = await runRobot({ prev: base.data, prevState: base.state, now: NOW + 2 * 60_000, get: noOdds, espn, marketFixtures: [market] });
     const f = r.data.fixtures.find((x) => x.id === 'es:e1')!;
     expect(f.selections.find((s) => s.key === '1X2:H')!.odds).toBe(1.55);
     expect(f.ref?.twin).toBe('oa:x');
     expect(f.selections.some((s) => s.key.startsWith('SC:'))).toBe(true);
+    expect(f.h2h?.length).toBe(1);
+    expect(f.ref?.fdH).toBe('Arsenal');
+    // stale prices from the published copy: still priced from this browser's own ratings
+    const stale = { ...market, oddsUpdatedAt: NOW - 5 * D, ref: { ...market.ref, marketAt: NOW - 5 * D } };
+    const r2 = await runRobot({ prev: base.data, prevState: base.state, now: NOW + 3 * 60_000, get: noOdds, espn, marketFixtures: [stale] });
+    const f2 = r2.data.fixtures.find((x) => x.id === 'es:e1')!;
+    expect(f2.selections.find((s) => s.key === '1X2:H')?.src).toBe('model');
+    expect(f2.h2h?.length).toBe(1);
   });
 });
