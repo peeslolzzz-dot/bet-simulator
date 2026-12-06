@@ -9,7 +9,7 @@ jobs:
       - name: Download samples from free data sources
         run: |
           mkdir -p out && cd out
-          get() { code=$(curl -sL --max-time 40 -o "$1" -w '%{http_code}' "$2"); echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
+          get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
           get fd_fixtures.csv https://www.football-data.co.uk/fixtures.csv
           get fd_new_fixtures.csv https://www.football-data.co.uk/new_league_fixtures.csv
           for l in E0 SP1 I1 D1 F1 N1 P1 B1 SC0 T1; do get fd_$l.csv https://www.football-data.co.uk/mmz4281/2627/$l.csv; done
@@ -18,8 +18,8 @@ jobs:
           get fpl_fixtures.json https://fantasy.premierleague.com/api/fixtures/
           ev=$(python3 -c "import json;d=json.load(open('fpl_bootstrap.json'));print(max([e['id'] for e in d['events'] if e['finished']] or [1]))" 2>/dev/null || echo 1)
           get fpl_live.json https://fantasy.premierleague.com/api/event/$ev/live/
-          get clubelo_fixtures.csv http://api.clubelo.com/Fixtures
-          get clubelo_today.csv http://api.clubelo.com/$(date -u +%F)
+          get clubelo_fixtures.csv https://api.clubelo.com/Fixtures
+          get clubelo_today.csv https://api.clubelo.com/$(date -u +%F)
           get openfootball_en1.json https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json
       - name: Save to the probe-data branch
         run: |
