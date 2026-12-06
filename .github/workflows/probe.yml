@@ -12,9 +12,8 @@ jobs:
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
           UA='Mozilla/5.0 (compatible; football-simulator-robot)'
           ls() { curl -sL --max-time 25 -A "$UA" -o "ls-$1.json" "https://prod-public-api.livescore.com/v1/api/app/date/soccer/$1/0?MD=1"; echo "ls $1 $(wc -c < ls-$1.json)" | tee -a status.txt; }
-          for d in 20261010 20261013 20261114 20261117 20261126 20261127 20261210 20261211; do ls $d; done
-          bbc() { q="selectedEndDate=$2&selectedStartDate=$2&todayDate=$(date -u +%F)&urn=urn:bbc:sportsdata:football:tournament:$1&useSdApi=false"; get "bbc-$1-$2.json" "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?$q"; }
-          for t in europa-league europa-conference-league uefa-europa-league uefa-conference-league french-ligue-one ligue-1 championship english-championship international-friendlies uefa-nations-league euro-2028-qualifying world-cup-qualifying-european; do bbc $t 2026-11-26; bbc $t 2026-11-14; bbc $t 2026-11-28; done
+          bbcu() { q="selectedEndDate=$2&selectedStartDate=$2&todayDate=$(date -u +%F)&urn=urn:bbc:sportsdata:football:$1&useSdApi=false"; get "bbc-${1//:/_}-$2.json" "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?$q"; }
+          for u in team:norway team:england team:italy tournament:nations-league tournament:uefa-nations-league-league-a tournament:european-championship-qualifying tournament:euro-2028-qualifying tournament:european-championship tournament:world-cup-qualifying-europe tournament:fifa-world-cup-qualifying-uefa; do bbcu $u 2026-11-14; bbcu $u 2026-11-17; done
           date -u | tee -a status.txt
       - name: Save to the probe-data branch
         run: |
