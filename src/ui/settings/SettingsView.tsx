@@ -7,7 +7,7 @@ import { afTestConnection, AF_DEFAULT_BASE } from '../../data/apiFootball';
 import { db, kvGet } from '../../data/db';
 import { getUsage, type Usage } from '../../data/http';
 import type { FeedInfo } from '../../data/robotFeed';
-import { getFeedStatus, maybeRunBrowserRobot, testBrowserFeed } from '../../data/browserFeed';
+import { browserRobotRunning, getFeedStatus, maybeRunBrowserRobot, testBrowserFeed } from '../../data/browserFeed';
 import { exportData, importData, resetProfile, todayUsage, type DayUsage } from '../../data/sync';
 import { useI18n } from '../../i18n';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
@@ -443,6 +443,7 @@ function BrowserFeedPanel({ now }: { now: number }) {
   const push = useToasts((x) => x.push);
   const [busy, setBusy] = useState(false);
   const st = useLiveQuery(() => getFeedStatus(), [now, busy]);
+  const running = !!st?.running && browserRobotRunning();
   const test = async () => {
     setBusy(true);
     try {
@@ -463,8 +464,12 @@ function BrowserFeedPanel({ now }: { now: number }) {
         {st?.state === 'ok' && (
           <>
             <p className="text-win">{t('settings.feedOk')}</p>
+            {running && <p className="text-ink">{t('settings.feedRunning', { step: st.running!.step })}</p>}
             {st.ranAt && <p className="num">{t('settings.feedRan', { time: f.dateTime(st.ranAt), matches: st.matches ?? 0, players: st.players ?? 0 })}</p>}
+            {st.ranAt && <p className="num">{t('settings.feedMarkets', { scorers: st.scorerMatches ?? 0, props: st.propMatches ?? 0 })}</p>}
             {st.catchingUp && <p>{t('settings.feedCatchingUp')}</p>}
+            {!running && !st.ranAt && !st.lastError && <p>{t('settings.feedNotRun')}</p>}
+            {st.lastError && !running && <p className="text-loss">{t('settings.feedError', { message: st.lastError })}</p>}
           </>
         )}
         {st?.state === 'blocked' && (
@@ -472,9 +477,15 @@ function BrowserFeedPanel({ now }: { now: number }) {
             {t('settings.feedBlocked')} ({st.message})
           </p>
         )}
+        {!!st?.log?.length && (
+          <details>
+            <summary className="cursor-pointer select-none">{t('settings.feedLog')}</summary>
+            <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-black/20 p-2 text-[11px] leading-snug">{st.log.join('\n')}</pre>
+          </details>
+        )}
       </div>
-      <Button variant="outline" size="sm" className="mt-2" onClick={test} disabled={busy}>
-        {busy ? t('settings.feedTesting') : t('settings.feedTest')}
+      <Button variant="outline" size="sm" className="mt-2" onClick={test} disabled={busy || running}>
+        {running ? t('settings.feedCollecting') : busy ? t('settings.feedTesting') : t('settings.feedTest')}
       </Button>
     </div>
   );

@@ -205,6 +205,8 @@ export async function runRobot(opts: {
   marketFixtures?: Fixture[];
   /** Work limits per run (the browser can do more, more often). */
   limits?: { summaries?: number; historyChunks?: number };
+  /** Called with each log line and progress note while the run goes on. */
+  onProgress?: (msg: string) => void;
 }): Promise<{ data: LiveData; state: RobotState }> {
   const { key, now, get, espn } = opts;
   const prev = opts.prev && opts.prev.version === DATA_VERSION ? opts.prev : null;
@@ -220,7 +222,10 @@ export async function runRobot(opts: {
     activeLeagues: [],
     log: [],
   };
-  const log = (m: string) => status.log.push(m);
+  const log = (m: string) => {
+    status.log.push(m);
+    opts.onProgress?.(m);
+  };
   const firstScorer = new Map<string, string | null | undefined>();
   let espnOk = 0,
     espnFail = 0;
@@ -298,6 +303,7 @@ export async function runRobot(opts: {
   // skip the rest of the feed if it refused every request above
   for (const slug of espnOk ? [...LEAGUES.map((l) => l.espn), ...RATING_ONLY_ESPN] : []) {
     let cursor = st.histCursor[slug] ?? now - 300 * D;
+    opts.onProgress?.(`Past matches: ${slug}`);
     try {
       // a chunk is one request's worth of days (a month, or less if the feed needs smaller requests)
       for (let i = 0; i < (opts.limits?.historyChunks ?? HISTORY_CHUNKS_PER_RUN) && cursor < now; i++) {
@@ -314,6 +320,7 @@ export async function runRobot(opts: {
       log(`History ${slug}: ${e?.message ?? e}`);
     }
   }
+  log(`Past matches known: ${Object.keys(st.matches).length}`);
   for (const [id, m] of Object.entries(st.matches)) if (now - m.t > HISTORY_MS) delete st.matches[id];
   for (const f of fixtures.values()) if (f.status === 'finished' && f.score && f.id.startsWith('es:') && !st.matches[f.id.slice(3)]) {
     st.matches[f.id.slice(3)] = { lg: String(f.ref?.slug ?? ''), t: f.kickoff, h: f.home.id, a: f.away.id, hg: f.score.home, ag: f.score.away };
@@ -327,8 +334,13 @@ export async function runRobot(opts: {
     .filter(([id, m]) => !m.st && offered.has(m.lg) && now - m.t < 240 * D && !wanted.includes(id))
     .sort((x, y) => y[1].t - x[1].t)
     .map(([id]) => id);
-  let summaries = 0;
-  for (const id of espnOk ? [...wanted, ...backfill].slice(0, opts.limits?.summaries ?? SUMMARIES_PER_RUN) : []) {
+  let summaries = 0,
+    withRoster = 0,
+    withCorners = 0,
+    detailErrors = 0;
+  const todo = espnOk ? [...wanted, ...backfill].slice(0, opts.limits?.summaries ?? SUMMARIES_PER_RUN) : [];
+  for (const id of todo) {
+    if (summaries % 10 === 0) opts.onProgress?.(`Match details ${summaries + detailErrors + 1}/${todo.length}`);
     const m = st.matches[id];
     const fx = fixtures.get(`es:${id}`);
     const slug = m?.lg || String(fx?.ref?.slug ?? '');
@@ -343,6 +355,8 @@ export async function runRobot(opts: {
       for (const p of played) if (p.name) st.names[p.id] = p.name;
       const c = sum.corners && sum.corners[home] !== undefined && sum.corners[away] !== undefined ? ([sum.corners[home], sum.corners[away]] as [number, number]) : undefined;
       const k = sum.cards && sum.cards[home] !== undefined && sum.cards[away] !== undefined ? ([sum.cards[home], sum.cards[away]] as [number, number]) : undefined;
+      if (played.length) withRoster++;
+      if (c) withCorners++;
       if (m) m.st = { ...(c ? { c } : {}), ...(k ? { k } : {}), p: played.map((p) => [p.id, p.team === home ? 0 : 1, p.goals]) };
       if (fx) {
         const goals: Record<string, number> = {};
@@ -359,10 +373,10 @@ export async function runRobot(opts: {
         });
       }
     } catch (e: any) {
-      log(`Details for match ${id}: ${e?.message ?? e}`);
+      if (detailErrors++ < 5) log(`Details for match ${id}: ${e?.message ?? e}`);
     }
   }
-  log(`Match details loaded: ${summaries}`);
+  log(`Match details loaded: ${summaries} (${withRoster} with line-ups, ${withCorners} with corners)${detailErrors ? `, ${detailErrors} failed` : ''}`);
 
   // 4. Bookmaker prices (optional key). If the match feed is unavailable, The Odds API also
   //    supplies the fixtures and results ("standalone"), so live mode keeps working.

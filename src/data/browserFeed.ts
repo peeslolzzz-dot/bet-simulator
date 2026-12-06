@@ -17,6 +17,15 @@ export interface BrowserFeedStatus {
   matches?: number;
   players?: number;
   catchingUp?: boolean;
+  /** Upcoming matches with goalscorer markets / with corner or card markets after the last run. */
+  scorerMatches?: number;
+  propMatches?: number;
+  /** Set while a run is going on. */
+  running?: { since: number; step: string };
+  /** The last run stopped with this error. */
+  lastError?: string;
+  /** Log lines of the last run. */
+  log?: string[];
 }
 
 const RETRY_BLOCKED_MS = 24 * 3600_000;
@@ -57,21 +66,44 @@ export async function testBrowserFeed(now: number): Promise<BrowserFeedStatus> {
   return st;
 }
 
-let running = false;
+let current: Promise<boolean> | null = null;
+
+/** True while this page is running the in-browser robot. */
+export const browserRobotRunning = () => current !== null;
 
 /**
- * Run the in-browser robot if it is due. Never throws; does nothing while another run is
- * going on. Returns true when fixtures were updated.
+ * Run the in-browser robot if it is due. Never throws. A call while a run is going on waits for
+ * that run. Returns true when fixtures were updated.
  */
-export async function maybeRunBrowserRobot(now: number, force = false): Promise<boolean> {
-  if (running) return false;
-  running = true;
+export function maybeRunBrowserRobot(now: number, force = false): Promise<boolean> {
+  if (current) return current;
+  current = run(now, force).finally(() => {
+    current = null;
+  });
+  return current;
+}
+
+async function patchStatus(p: Partial<BrowserFeedStatus>) {
+  const st = await getFeedStatus();
+  if (st) await kvSet('feed:browser', { ...st, ...p });
+}
+
+async function run(now: number, force: boolean): Promise<boolean> {
   try {
     let st = await getFeedStatus();
     if (!st || (st.state === 'blocked' && (force || now - st.at > RETRY_BLOCKED_MS))) st = await testBrowserFeed(now);
     if (st.state !== 'ok') return false;
     const due = (st.ranAt ?? 0) + (st.catchingUp ? EVERY_CATCHING_UP_MS : EVERY_MS);
-    if (!force && now < due) return false;
+    if (!force && now < due && !st.lastError) return false;
+
+    await patchStatus({ running: { since: Date.now(), step: 'Starting' } });
+    let lastWrite = 0;
+    let pending: Promise<void> = Promise.resolve();
+    const progress = (step: string) => {
+      if (Date.now() - lastWrite < 700) return;
+      lastWrite = Date.now();
+      pending = pending.then(() => patchStatus({ running: { since: now, step } }));
+    };
 
     const prev = (await kvGet<LiveData>('browser:live')) ?? null;
     const prevState = (await kvGet<RobotState>('browser:state')) ?? null;
@@ -85,22 +117,33 @@ export async function maybeRunBrowserRobot(now: number, force = false): Promise<
         throw new Error('not used in the browser');
       },
       espn: async (path, params) => {
-        if (calls++) await sleep(120);
+        if (calls++) await sleep(40);
         return espnGet(path, params);
       },
       marketFixtures: market,
       limits: { summaries: 150, historyChunks: 8 },
+      onProgress: progress,
     });
+    lastWrite = Infinity; // no late progress writes after this point
+    await pending;
 
     if (!data.status.feedOk) {
       await kvSet('browser:state', state); // keep what was learnt about the feed (how to ask it)
-      await kvSet('feed:browser', { ...st, state: 'blocked', at: now, message: data.status.log.find((l) => l.includes('could not load')) ?? 'the feed stopped answering' });
+      await kvSet('feed:browser', {
+        ...st,
+        state: 'blocked',
+        at: now,
+        running: undefined,
+        log: data.status.log,
+        message: data.status.log.find((l) => l.includes('could not load')) ?? 'the feed stopped answering',
+      });
       return false;
     }
     await kvSet('browser:live', data);
     await kvSet('browser:state', state);
     await storeFixtures(data.fixtures);
     const catchingUp = Object.values(state.histCursor).some((c) => c < now - 11 * 86_400_000) || Object.values(state.matches).some((m) => !m.st && now - m.t < 240 * 86_400_000 && LEAGUES.some((l) => l.espn === m.lg));
+    const upcoming = data.fixtures.filter((f) => f.status === 'scheduled' && f.kickoff > now);
     await kvSet('feed:browser', {
       state: 'ok',
       at: now,
@@ -108,13 +151,15 @@ export async function maybeRunBrowserRobot(now: number, force = false): Promise<
       matches: Object.keys(state.matches).length,
       players: Object.keys(state.names).length,
       catchingUp,
+      scorerMatches: upcoming.filter((f) => f.selections.some((x) => x.key.startsWith('SC:'))).length,
+      propMatches: upcoming.filter((f) => f.selections.some((x) => x.key.startsWith('COR:') || x.key.startsWith('CRD:'))).length,
+      log: data.status.log,
     } satisfies BrowserFeedStatus);
     return true;
-  } catch (e) {
+  } catch (e: any) {
     console.error('in-browser robot', e);
+    await patchStatus({ running: undefined, lastError: String(e?.message ?? e) }).catch(() => {});
     return false;
-  } finally {
-    running = false;
   }
 }
 
