@@ -287,7 +287,7 @@ export function indexPage(list: Fixture[], site: Site, now: number): string {
   };
   const body = `
 <h1>Football predictions</h1>
-<p class="lead">Win, draw and goals chances for the Premier League, Champions League, La Liga, Serie A, Bundesliga and Eliteserien, worked out by the Pitchwise model and updated through the day. Open a match for likely scores, goalscorers, corners and the league table, then try your own prediction in the app with virtual money.</p>
+<p class="lead">Win, draw and goals chances for the Premier League, Champions League, Europa League, Conference League, La Liga, Serie A, Bundesliga, Ligue 1, the Championship, Eliteserien and national teams, worked out by the Pitchwise model and updated through the day. Open a match for likely scores, goalscorers, corners and the league table, then try your own prediction in the app with virtual money.</p>
 <p class="muted">Columns: home win · draw · away win. Times are UK time.</p>
 ${[...days].map(([d, fs]) => `<h2>${esc(d)}</h2><ul class="list">${fs.map(item).join('')}</ul>`).join('')}
 ${done.length ? `<h2>Recent results</h2><ul class="list">${done.map(item).join('')}</ul>` : ''}
@@ -297,7 +297,7 @@ ${done.length ? `<h2>Recent results</h2><ul class="list">${done.map(item).join('
     site,
     path: 'predictions/',
     title: 'Football predictions today: Premier League, Champions League and more | Pitchwise',
-    description: 'Free football predictions with win, draw, goals and correct score chances for the Premier League, Champions League, La Liga, Serie A and Bundesliga. Play with virtual money only.',
+    description: 'Free football predictions with win, draw, goals and correct score chances for the Premier League, Champions League, Europa League, La Liga, Serie A, Bundesliga, Ligue 1, the Championship and national teams. Virtual money only.',
     body,
     depth: 1,
   });

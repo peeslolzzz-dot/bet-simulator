@@ -99,16 +99,18 @@ export const useSettings = create<Settings>()(
     }),
     {
       name: 'pitchwise-settings',
-      version: 5,
+      version: 6,
       // v3: the app makes every price itself; the key-based sources are gone
       // v4: practice mode is gone; only real matches
       // v5: English only
-      migrate: (old: any) => {
+      // v6: Europa League, Conference League, Ligue 1, Championship and national teams (switched on)
+      migrate: (old: any, version) => {
         if (old) {
           old.provider = 'robot';
           old.mode = 'live';
           old.demoOffset = 0;
           old.lang = 'en';
+          if (version < 6 && Array.isArray(old.leagues)) old.leagues = [...new Set([...old.leagues, 'UEL', 'UECL', 'LIGUE1', 'CHAMP', 'INTL'])];
         }
         return old;
       },

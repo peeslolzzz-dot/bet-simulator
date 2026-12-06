@@ -37,7 +37,7 @@ export async function quickResults(now: number, force = false): Promise<number> 
     let found = 0;
     for (const [league, list] of byLeague) {
       // offline or the feed changed: the robot's file still brings results later
-      const events = await fetchDays(league, bbcDays(list.map((f) => f.kickoff), day(now)), day(now));
+      const events = await fetchDays(league, bbcDays(list.map((f) => f.kickoff), day(now)), day(now), list.map((f) => f.home.name));
       if (!events) continue;
       for (const f of list) {
         const e = findBbcEvent(f, events);

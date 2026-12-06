@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { withLive } from '../core/inplay';
 import type { Fixture, LeagueCode, LiveInfo } from '../core/types';
-import { bbcDays, bbcUrl, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
+import { bbcDays, bbcUrls, findBbcEvent, parseBbc, type BbcEvent } from '../robot/bbc';
 import { db } from './db';
 
 const MIN = 60_000;
@@ -53,7 +53,7 @@ async function poll(list: Fixture[], now: number): Promise<number> {
     [...byLeague].map(async ([league, fxs]) => {
       // without an answer the last state is kept; it goes stale and the prices are suspended
       const keep = () => fxs.forEach((f) => prev[f.id] && (next[f.id] = prev[f.id]));
-      const events = await fetchDays(league, bbcDays(fxs.map((f) => f.kickoff), day(now)), day(now));
+      const events = await fetchDays(league, bbcDays(fxs.map((f) => f.kickoff), day(now)), day(now), fxs.map((f) => f.home.name));
       if (!events) return keep(); // offline or refused
       const at = Date.now();
       for (const f of fxs) {
@@ -73,16 +73,18 @@ async function poll(list: Fixture[], now: number): Promise<number> {
 }
 
 /** BBC events for one league on these days (one request a day; the feed refuses ranges). */
-export async function fetchDays(league: LeagueCode, days: string[], today: string): Promise<BbcEvent[] | null> {
+export async function fetchDays(league: LeagueCode, days: string[], today: string, teams: string[] = []): Promise<BbcEvent[] | null> {
   const lists = await Promise.all(
-    days.map(async (d) => {
-      try {
-        const res = await fetch(bbcUrl(league, d, today));
-        return res.ok ? parseBbc(await res.json()) : null;
-      } catch {
-        return null;
-      }
-    }),
+    days.flatMap((d) =>
+      bbcUrls(league, d, today, teams).map(async (url) => {
+        try {
+          const res = await fetch(url);
+          return res.ok ? parseBbc(await res.json()) : null;
+        } catch {
+          return null;
+        }
+      }),
+    ),
   );
   if (lists.every((l) => l === null)) return null;
   return lists.flatMap((l) => l ?? []);

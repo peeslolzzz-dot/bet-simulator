@@ -12,7 +12,7 @@
 //    prices outside the Premier League.
 //  - The Odds API (optional, free key as a GitHub secret): Champions League bookmaker prices.
 // Goalscorer, corner and card markets are always priced by the app's own models (props.ts).
-import { LEAGUES, RATING_ONLY_ESPN } from '../core/leagues';
+import { LEAGUE, LEAGUES, RATING_ONLY_ESPN } from '../core/leagues';
 import { extraSelections, isScoreKey, modelSelections } from '../core/markets';
 import { scoreMatrix } from '../core/model';
 import { propSelections } from '../core/props';
@@ -23,6 +23,7 @@ import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMa
 import { findBbcEvent } from './bbc';
 import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
 import { expectedGoals, fitRatings } from './ratings';
+import { nationKey, nationRows, NATIONS_URL, parseNations, tameNations, type NationResult } from './nations';
 
 export const DATA_VERSION = 2;
 const H = 3600_000;
@@ -74,6 +75,8 @@ export interface RobotState {
   ls?: LsState;
   /** Data from the free open sources (football-data.co.uk). */
   open?: OpenState;
+  /** National-team results for the international ratings (src/robot/nations.ts). */
+  nations?: { at: number; res: NationResult[] };
 }
 
 export interface LsQueued {
@@ -93,6 +96,8 @@ export interface LsState {
   queue: Record<string, LsQueued>;
   /** Results from the covered and the rating leagues (a year), for the team ratings. */
   res?: Record<string, LsResult>;
+  /** The covered leagues when the day lists were read; a new league reads the coming days again. */
+  leagues?: string;
 }
 
 export interface RobotStatus {
@@ -540,6 +545,16 @@ export async function runRobot(opts: {
   }
 
   if (open) mergeOpen(open);
+  // national-team results (twice a day; the list changes after each international window)
+  if (opts.http && now - (st.nations?.at ?? 0) > 12 * H) {
+    try {
+      const res = parseNations(await opts.http(NATIONS_URL), now);
+      if (res.length > 1000) st.nations = { at: now, res };
+      log(`National teams: ${res.length} results`);
+    } catch (e: any) {
+      log(`National teams: ${e?.message ?? e}`);
+    }
+  }
   if (standalone && opts.http) {
     try {
       await liveScore(opts.http);
@@ -555,8 +570,14 @@ export async function runRobot(opts: {
    * player history behind goalscorer and card prices).
    */
   async function liveScore(http: HttpGet) {
-    const ls: LsState = { days: { ...(st.ls?.days ?? {}) }, back: st.ls?.back, queue: { ...(st.ls?.queue ?? {}) }, res: { ...(st.ls?.res ?? {}) } };
+    const ls: LsState = { days: { ...(st.ls?.days ?? {}) }, back: st.ls?.back, queue: { ...(st.ls?.queue ?? {}) }, res: { ...(st.ls?.res ?? {}) }, leagues: st.ls?.leagues };
     st.ls = ls;
+    const covered = LEAGUES.map((l) => l.code).join(',');
+    if (ls.leagues !== covered) {
+      const from = lsDay(now - D);
+      for (const k of Object.keys(ls.days)) if (k >= from) delete ls.days[k];
+      ls.leagues = covered;
+    }
     const res = ls.res!;
     const json = async (url: string) => JSON.parse(await http(url));
     /** Match details (players, corners, cards) are loaded for this many days back... */
@@ -1023,6 +1044,15 @@ export async function runRobot(opts: {
       .map((r) => ({ h: `lst:${r[1]}`, a: `lst:${r[2]}`, hg: r[3], ag: r[4], t: r[0] })),
     now,
   );
+  // national teams: the public list plus the newest results seen here (by day and teams)
+  const natList = [...(st.nations?.res ?? [])];
+  const natSeen = new Set(natList.map((r) => `${utcDay(r[0])}|${r[1]}|${r[2]}`));
+  for (const f of fixtures.values()) {
+    if (f.league !== 'INTL' || f.status !== 'finished' || !f.score) continue;
+    const r: NationResult = [f.kickoff, nationKey(f.home.name), nationKey(f.away.name), f.score.home, f.score.away, 0];
+    if (!natSeen.has(`${utcDay(r[0])}|${r[1]}|${r[2]}`)) natList.push(r);
+  }
+  const natRatings = fitRatings(nationRows(natList), now, { halfLifeDays: 900, prior: 4 });
   let priced = 0,
     withPlayers = 0;
   for (const f of fixtures.values()) {
@@ -1041,8 +1071,11 @@ export async function runRobot(opts: {
       const fdXg = fdH && fdA && f.ref?.fdDiv ? expectedGoals(fdRatings, `fd:${fdH}`, `fd:${fdA}`) : null;
       // a league match: football-data.co.uk's ratings (goals and expected goals) and LiveScore's
       // when both exist; a cup match between leagues: LiveScore's (one scale for all leagues)
+      const kind = LEAGUE[f.league].kind;
       const xg =
-        f.league === 'UCL'
+        kind === 'intl'
+          ? ((x) => x && tameNations(x, natRatings.home))(expectedGoals(natRatings, `nat:${nationKey(f.home.name)}`, `nat:${nationKey(f.away.name)}`, 4))
+          : kind === 'cup'
           ? (lsXg ?? expectedGoals(ratings, f.home.id, f.away.id))
           : fdXg && lsXg
             ? { lh: Math.sqrt(fdXg.lh * lsXg.lh), la: Math.sqrt(fdXg.la * lsXg.la) }

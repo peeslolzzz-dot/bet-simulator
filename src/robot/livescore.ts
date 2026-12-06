@@ -9,16 +9,40 @@ export const LS_BASE = 'https://prod-public-api.livescore.com/v1/api/app';
 
 const LEAGUE_OF: Record<string, LeagueCode> = {
   'england/premier-league': 'EPL',
+  'england/championship': 'CHAMP',
   'spain/laliga': 'LALIGA',
   'italy/serie-a': 'SERIEA',
   'germany/bundesliga': 'BUNDES',
+  'france/ligue-1': 'LIGUE1',
   'norway/eliteserien': 'ELITE',
 };
+const CUPS: Record<string, LeagueCode> = { 'champions-league': 'UCL', 'europa-league': 'UEL', 'conference-league': 'UECL' };
+/** Senior men's national-team competitions (European ones, and the World Cup with its qualifiers). */
+const NATIONS = /^(uefa-nations-league|euro-20\d\d|european-championship|world-cup)/;
+const YOUTH = /u-?\d\d|under|women|youth|olympic/i;
+
 /** The league of a LiveScore stage (country code + stage code), if the app covers it. */
 export function lsLeague(ccd: unknown, scd: unknown): LeagueCode | undefined {
-  if (ccd === 'champions-league') return scd === 'qualification' || /qualif/.test(String(scd)) ? undefined : 'UCL';
-  return LEAGUE_OF[`${ccd}/${scd}`];
+  const c = String(ccd ?? ''),
+    s = String(scd ?? '');
+  if (CUPS[c]) return /qualif|play-?off-round/.test(s) ? undefined : CUPS[c];
+  if (YOUTH.test(c) || YOUTH.test(s)) return undefined;
+  if ((c === 'international-friendlies' && s === 'friendlies') || NATIONS.test(c)) return 'INTL';
+  return LEAGUE_OF[`${c}/${s}`];
 }
+
+/** European nations and the strongest others: friendlies count when one of them plays. */
+const NOTABLE_NATIONS = new Set(
+  (
+    'albania andorra armenia austria azerbaijan belarus belgium bosnia-and-herzegovina bosnia-herzegovina bulgaria croatia cyprus czech-republic czechia ' +
+    'denmark england estonia faroe-islands finland france georgia germany gibraltar greece hungary iceland ireland republic-of-ireland israel italy ' +
+    'kazakhstan kosovo latvia liechtenstein lithuania luxembourg malta moldova montenegro netherlands north-macedonia northern-ireland norway poland ' +
+    'portugal romania russia san-marino scotland serbia slovakia slovenia spain sweden switzerland turkey turkiye ukraine wales ' +
+    'argentina brazil uruguay colombia mexico usa united-states canada japan south-korea korea-republic morocco senegal egypt nigeria australia'
+  ).split(' '),
+);
+const slug = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const notableNation = (name: string) => NOTABLE_NATIONS.has(slug(name));
 
 export const lsDay = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
 export const lsDayUrl = (t: number) => `${LS_BASE}/date/soccer/${lsDay(t)}/0?MD=1`;
@@ -118,7 +142,8 @@ export function parseLsResults(json: any): Record<string, LsResult> {
   const out: Record<string, LsResult> = {};
   for (const s of json?.Stages ?? []) {
     const stage = `${s?.Ccd}/${s?.Scd}`;
-    if (!lsLeague(s?.Ccd, s?.Scd) && !RATING_STAGE.test(stage)) continue;
+    const lg = lsLeague(s?.Ccd, s?.Scd);
+    if (lg === 'INTL' || (!lg && !RATING_STAGE.test(stage))) continue;
     if (/qualif/.test(String(s?.Scd))) continue;
     for (const e of s?.Events ?? []) {
       const ev = toEvent(e, 'UCL');
@@ -134,9 +159,10 @@ export function parseLsDay(json: any): LsEvent[] {
   for (const s of json?.Stages ?? []) {
     const league = lsLeague(s?.Ccd, s?.Scd);
     if (!league) continue;
+    const friendly = s?.Ccd === 'international-friendlies';
     for (const e of s?.Events ?? []) {
       const ev = toEvent(e, league);
-      if (ev) out.push(ev);
+      if (ev && (!friendly || notableNation(ev.home) || notableNation(ev.away))) out.push(ev);
     }
   }
   return out;

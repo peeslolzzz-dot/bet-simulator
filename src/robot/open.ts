@@ -25,10 +25,11 @@ const FPL = 'https://fantasy.premierleague.com/api';
 /** football-data.co.uk divisions: offered leagues, and others used for corner/card rates. */
 export const FD_DIVS: { dv: string; league?: LeagueCode }[] = [
   { dv: 'E0', league: 'EPL' },
+  { dv: 'E1', league: 'CHAMP' },
   { dv: 'SP1', league: 'LALIGA' },
   { dv: 'I1', league: 'SERIEA' },
   { dv: 'D1', league: 'BUNDES' },
-  { dv: 'F1' },
+  { dv: 'F1', league: 'LIGUE1' },
   { dv: 'N1' },
   { dv: 'P1' },
   { dv: 'B1' },

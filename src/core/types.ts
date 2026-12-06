@@ -1,7 +1,7 @@
 // Shared domain types. All money is virtual dollars.
 
 export type Profile = 'demo' | 'live';
-export type LeagueCode = 'EPL' | 'UCL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'ELITE';
+export type LeagueCode = 'EPL' | 'UCL' | 'UEL' | 'UECL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'LIGUE1' | 'CHAMP' | 'INTL' | 'ELITE';
 export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'DNB' | 'WM' | 'WTN' | 'CLS' | 'OE' | 'EG' | 'RB' | 'RT' | 'SC' | 'PC' | 'COR' | 'CRD';
 export type DataSource = 'demo' | 'apifootball' | 'oddsapi' | 'espn' | 'fd' | 'ls';
 

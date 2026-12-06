@@ -43,7 +43,7 @@ export const slug = (s: string) =>
 
 // ---------- calendars ----------
 type Slot = [number, number, number]; // day offset from anchor, hour, minute (local time)
-const SLOTS: Record<LeagueCode, Slot[]> = {
+const SLOTS: Partial<Record<LeagueCode, Slot[]>> = {
   EPL: [[0, 21, 0], [1, 13, 30], [1, 16, 0], [1, 16, 0], [1, 16, 0], [1, 18, 30], [2, 15, 0], [2, 15, 0], [2, 17, 30], [3, 21, 0]],
   LALIGA: [[0, 21, 0], [1, 14, 0], [1, 16, 15], [1, 18, 30], [1, 21, 0], [2, 14, 0], [2, 16, 15], [2, 18, 30], [2, 21, 0], [3, 21, 0]],
   SERIEA: [[0, 20, 45], [1, 15, 0], [1, 18, 0], [1, 20, 45], [2, 12, 30], [2, 15, 0], [2, 15, 0], [2, 18, 0], [2, 20, 45], [3, 20, 45]],
@@ -133,7 +133,7 @@ export function seasonSchedule(league: LeagueCode, year: number): RawFixture[] {
   const hit = scheduleCache.get(ck);
   if (hit) return hit;
   const r = rng(`order:${ck}`);
-  const teams = DEMO_TEAMS[league].map(([n]) => n).sort(() => r() - 0.5);
+  const teams = (DEMO_TEAMS[league] ?? []).map(([n]) => n).sort(() => r() - 0.5);
   const firstHalf = roundRobin(teams);
   const rounds = league === 'UCL' ? firstHalf.slice(0, 8) : [...firstHalf, ...firstHalf.map((rd) => rd.map(([h, a]) => [a, h] as [string, string]))];
   const anchors = roundAnchors(league, year, rounds.length);
@@ -145,7 +145,7 @@ export function seasonSchedule(league: LeagueCode, year: number): RawFixture[] {
     const order = rng(`slots:${ck}:${ri}`);
     const shuffled = pairs.slice().sort(() => order() - 0.5);
     shuffled.forEach(([h, a], i) => {
-      const [dd, hh, mm] = slots[i % slots.length];
+      const [dd, hh, mm] = slots![i % slots!.length];
       const k = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + dd, hh, mm);
       out.push({
         id: `demo:${league}:${year}:${ri + 1}:${slug(h)}:${slug(a)}`,
@@ -165,7 +165,7 @@ export function seasonSchedule(league: LeagueCode, year: number): RawFixture[] {
 
 // ---------- strengths, odds and results ----------
 function strength(league: LeagueCode, team: string, year: number): number {
-  const base = DEMO_TEAMS[league].find(([n]) => n === team)?.[1] ?? 1;
+  const base = (DEMO_TEAMS[league] ?? []).find(([n]) => n === team)?.[1] ?? 1;
   const r = rng(`form:${team}:${year}`);
   return base * Math.exp(0.07 * gauss(r));
 }
@@ -391,7 +391,7 @@ export interface StandingRow {
 export function demoStandings(league: LeagueCode, now: number): StandingRow[] {
   const year = seasonYear(league, now);
   const table = new Map<string, StandingRow & { results: string[] }>();
-  for (const [name] of DEMO_TEAMS[league])
+  for (const [name] of DEMO_TEAMS[league] ?? [])
     table.set(name, { rank: 0, teamId: slug(name), team: name, played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, form: '', results: [] });
   for (const raw of seasonSchedule(league, year)) {
     if (raw.kickoff + MATCH_DURATION_MS > now) continue;

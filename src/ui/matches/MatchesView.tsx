@@ -78,6 +78,8 @@ export function MatchesView({
   }, [list, favs]);
 
   const eliteOff = enabled.includes('ELITE') && !fixtures.some((x) => x.league === 'ELITE');
+  // a chip only for leagues with matches coming up (national teams and Eliteserien have breaks)
+  const playing = useMemo(() => new Set(fixtures.filter((fx) => (fx.status === 'scheduled' || fx.status === 'live') && fx.kickoff > now - 3 * 3600_000).map((fx) => fx.league)), [fixtures, now]);
 
   const liveNow = list.filter((fx) => fx.live);
   const later = list.filter((fx) => !fx.live);
@@ -103,7 +105,7 @@ export function MatchesView({
           <Star size={13} className={cx('-mt-0.5 mr-1 inline', favs.length > 0 && 'fill-warn text-warn')} />
           {t('fav.mine')}
         </Chip>
-        {LEAGUES.filter((l) => enabled.includes(l.code)).map((l) => (
+        {LEAGUES.filter((l) => enabled.includes(l.code) && (playing.has(l.code) || league === l.code)).map((l) => (
           <Chip key={l.code} active={league === l.code} onClick={() => setLeague(l.code)} color={l.color}>
             {l.name}
           </Chip>

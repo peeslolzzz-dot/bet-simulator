@@ -8,12 +8,18 @@ import { nameSim } from './espn';
 
 export const BBC_SCORES = 'https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures';
 
-export const BBC_TOURNAMENT: Record<LeagueCode, string> = {
+/** BBC's competition names; several for national teams (friendlies and the European competitions). */
+export const BBC_TOURNAMENT: Record<LeagueCode, string | string[]> = {
   EPL: 'premier-league',
   UCL: 'champions-league',
+  UEL: 'europa-league',
+  UECL: 'europa-conference-league',
   LALIGA: 'spanish-la-liga',
   SERIEA: 'italian-serie-a',
   BUNDES: 'german-bundesliga',
+  LIGUE1: 'french-ligue-one',
+  CHAMP: 'championship',
+  INTL: ['international-friendlies', 'nations-league'],
   ELITE: 'norwegian-tippeligaen',
 };
 
@@ -36,15 +42,33 @@ export interface BbcEvent {
  * days that reach today and any "today" that is not today, so the app always asks one day at a time.
  */
 export function bbcUrl(league: LeagueCode, date: string, today = new Date().toISOString().slice(0, 10)): string {
+  return bbcUrls(league, date, today)[0];
+}
+
+/** BBC's name for a national team ("Republic of Ireland" → "republic-of-ireland"). */
+export const bbcTeam = (name: string) =>
+  name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/**
+ * One request URL per BBC competition of the league. National teams can also be asked for one
+ * team at a time (`teams`), which covers any competition (BBC's qualifier names change each time).
+ */
+export function bbcUrls(league: LeagueCode, date: string, today = new Date().toISOString().slice(0, 10), teams: string[] = []): string[] {
   const d = date > today ? today : date;
-  const q = new URLSearchParams({
-    selectedEndDate: d,
-    selectedStartDate: d,
-    todayDate: today,
-    urn: `urn:bbc:sportsdata:football:tournament:${BBC_TOURNAMENT[league]}`,
-    useSdApi: 'false',
+  const urns = [
+    ...([] as string[]).concat(BBC_TOURNAMENT[league]).map((slug) => `tournament:${slug}`),
+    ...(league === 'INTL' ? [...new Set(teams.map(bbcTeam))].map((t) => `team:${t}`) : []),
+  ];
+  return urns.map((urn) => {
+    const q = new URLSearchParams({
+      selectedEndDate: d,
+      selectedStartDate: d,
+      todayDate: today,
+      urn: `urn:bbc:sportsdata:football:${urn}`,
+      useSdApi: 'false',
+    });
+    return `${BBC_SCORES}?${q}`;
   });
-  return `${BBC_SCORES}?${q}`;
 }
 
 /** The days to ask for matches kicking off at these times (UK days; a day either side near midnight). */
