@@ -13,7 +13,7 @@ import { LEAGUES, RATING_ONLY_ESPN } from '../core/leagues';
 import { modelSelections } from '../core/markets';
 import { propSelections } from '../core/props';
 import type { Fixture, LeagueCode, Player, Selection } from '../core/types';
-import { parseOaEvent } from '../data/oddsParse';
+import { applyOaScore, parseOaEvent } from '../data/oddsParse';
 import { nameSim, parseEvent, parseSummary, type EspnEvent } from './espn';
 import { expectedGoals, fitRatings } from './ratings';
 
@@ -51,6 +51,7 @@ export interface RobotState {
   day: string;
   dayStartRemaining?: number;
   oddsAt: Partial<Record<LeagueCode, number>>;
+  scoresAt?: Partial<Record<LeagueCode, number>>;
   histCursor: Record<string, number>;
   matches: Record<string, HistMatch>;
   names: Record<string, string>;
@@ -62,6 +63,9 @@ export interface RobotStatus {
   error?: string;
   /** Problems with the optional odds source. */
   oddsError?: string;
+  /** Whether the free match feed (ESPN) worked in this run. */
+  feedOk?: boolean;
+  feedError?: string;
   hasOddsKey: boolean;
   remaining?: number;
   used?: number;
@@ -182,6 +186,10 @@ export async function runRobot(opts: {
   now: number;
   get: ApiGet;
   espn: EspnGet;
+  /** Fixtures with bookmaker prices from elsewhere (the published robot file), merged by team names. */
+  marketFixtures?: Fixture[];
+  /** Work limits per run (the browser can do more, more often). */
+  limits?: { summaries?: number; historyChunks?: number };
 }): Promise<{ data: LiveData; state: RobotState }> {
   const { key, now, get, espn } = opts;
   const prev = opts.prev && opts.prev.version === DATA_VERSION ? opts.prev : null;
@@ -251,10 +259,11 @@ export async function runRobot(opts: {
   }
 
   // 2. Past results for ratings (fetched in monthly chunks until caught up)
-  for (const slug of [...LEAGUES.map((l) => l.espn), ...RATING_ONLY_ESPN]) {
+  // skip the rest of the feed if it refused every request above
+  for (const slug of espnOk ? [...LEAGUES.map((l) => l.espn), ...RATING_ONLY_ESPN] : []) {
     let cursor = st.histCursor[slug] ?? now - 300 * D;
     try {
-      for (let i = 0; i < HISTORY_CHUNKS_PER_RUN && cursor < now; i++) {
+      for (let i = 0; i < (opts.limits?.historyChunks ?? HISTORY_CHUNKS_PER_RUN) && cursor < now; i++) {
         const end = Math.min(cursor + 30 * D, now);
         const json = await espn(`/${slug}/scoreboard`, { dates: `${ymd(cursor)}-${ymd(end)}`, limit: 1000 });
         for (const raw of (json?.events ?? []) as any[]) {
@@ -282,7 +291,7 @@ export async function runRobot(opts: {
     .sort((x, y) => y[1].t - x[1].t)
     .map(([id]) => id);
   let summaries = 0;
-  for (const id of [...wanted, ...backfill].slice(0, SUMMARIES_PER_RUN)) {
+  for (const id of espnOk ? [...wanted, ...backfill].slice(0, opts.limits?.summaries ?? SUMMARIES_PER_RUN) : []) {
     const m = st.matches[id];
     const fx = fixtures.get(`es:${id}`);
     const slug = m?.lg || String(fx?.ref?.slug ?? '');
@@ -318,17 +327,35 @@ export async function runRobot(opts: {
   }
   log(`Match details loaded: ${summaries}`);
 
-  // 4. Optional: real bookmaker prices for match result and total goals
+  // 4. Bookmaker prices (optional key). If the match feed is unavailable, The Odds API also
+  //    supplies the fixtures and results ("standalone"), so live mode keeps working.
+  const standalone = espnOk === 0;
   if (key) {
     try {
-      await fetchMarketOdds();
+      await oddsApi();
     } catch (e: any) {
       status.oddsError = e?.message ?? String(e);
       log(`Odds: ${status.oddsError}`);
     }
   } else log('No ODDS_API_KEY: match odds are calculated from team ratings.');
 
-  async function fetchMarketOdds() {
+  // fixtures published by another robot run (used when this runs in the browser): link the same
+  // match from both sources, and use its bookmaker prices when they are newer
+  for (const m of opts.marketFixtures ?? []) {
+    if (m.status !== 'scheduled') continue;
+    const target = matchFixture(m.league, m.kickoff, m.home.name, m.away.name);
+    if (!target) continue;
+    const at = Number(m.ref?.marketAt ?? m.oddsUpdatedAt ?? 0);
+    const usable = m.selections.some((x) => x.src === 'market') && !!m.model && now - at <= MARKET_ODDS_MAX_AGE && Number(target.ref?.marketAt ?? 0) < at;
+    if (!usable) {
+      fixtures.set(target.id, { ...target, ref: { ...target.ref, twin: m.id } });
+      continue;
+    }
+    const main = m.selections.filter((x) => /^(1X2|OU|AH|BTTS):/.test(x.key));
+    fixtures.set(target.id, { ...target, selections: main, model: m.model, margin: m.margin, oddsUpdatedAt: at, ref: { ...target.ref, marketAt: at, twin: m.id } });
+  }
+
+  async function oddsApi() {
     let remaining: number | undefined;
     const call = async (path: string, params: Record<string, string | number>, cost: number) => {
       const r = await get(path, params);
@@ -346,37 +373,101 @@ export async function runRobot(opts: {
     }
     const budget = st.dayStartRemaining !== undefined ? Math.floor(st.dayStartRemaining / daysLeftInMonth(now)) : 16;
     const spentToday = () => (st.dayStartRemaining !== undefined && remaining !== undefined ? st.dayStartRemaining - remaining : status.spent);
-    const tasks: { lg: (typeof LEAGUES)[number]; soon: number }[] = [];
+
+    // standalone: fixtures from the free events list
+    if (standalone) {
+      for (const lg of LEAGUES) {
+        if (!activeKeys.has(lg.oddsApiKey)) continue;
+        const events = (await call(`/sports/${lg.oddsApiKey}/events`, { dateFormat: 'unix', commenceTimeTo: isoNoMs(now + 8 * D) }, 0)) as any[];
+        const seen = new Set<string>();
+        for (const ev of Array.isArray(events) ? events : []) {
+          const kickoff = typeof ev.commence_time === 'number' ? ev.commence_time * 1000 : Date.parse(ev.commence_time);
+          if (!isFinite(kickoff)) continue;
+          const id = `oa:${ev.id}`;
+          seen.add(id);
+          const old = fixtures.get(id);
+          if (old?.status === 'finished') continue;
+          const moved = old && Math.abs(old.kickoff - kickoff) > 6 * H;
+          fixtures.set(id, {
+            ...(old ?? { selections: [] }),
+            id,
+            source: 'oddsapi',
+            league: lg.code,
+            kickoff,
+            home: { id: ev.home_team, name: ev.home_team },
+            away: { id: ev.away_team, name: ev.away_team },
+            status: kickoff > now ? 'scheduled' : 'live',
+            ...(moved ? { selections: [], ref: {} } : {}),
+            updatedAt: now,
+          });
+        }
+        for (const f of fixtures.values())
+          if (f.league === lg.code && f.id.startsWith('oa:') && f.status === 'scheduled' && f.kickoff > now + H && f.kickoff < now + 7 * D && !seen.has(f.id))
+            fixtures.set(f.id, { ...f, status: 'postponed', updatedAt: now });
+        if (seen.size && !status.activeLeagues.includes(lg.code)) status.activeLeagues.push(lg.code);
+      }
+    }
+
+    type Task = { kind: 'scores' | 'odds'; lg: (typeof LEAGUES)[number]; prio: number; soon: number };
+    const tasks: Task[] = [];
     for (const lg of LEAGUES) {
+      const mine = [...fixtures.values()].filter((f) => f.league === lg.code);
+      if (standalone) {
+        const pending = mine.filter((f) => f.id.startsWith('oa:') && (f.status === 'scheduled' || f.status === 'live') && f.kickoff < now - 2.25 * H && f.kickoff > now - 3 * D + H);
+        if (pending.length) {
+          const playing = mine.some((f) => (f.status === 'scheduled' || f.status === 'live') && f.kickoff >= now - 2.25 * H && f.kickoff < now + 2 * H);
+          const oldestOver = Math.min(...pending.map((f) => f.kickoff)) + 2.25 * H;
+          const since = now - (st.scoresAt?.[lg.code] ?? 0);
+          if (since > 2.5 * H && (!playing || now - oldestOver > 12 * H)) tasks.push({ kind: 'scores', lg, prio: 0, soon: oldestOver });
+        }
+      }
       if (!activeKeys.has(lg.oddsApiKey)) continue;
-      const up = [...fixtures.values()].filter((f) => f.league === lg.code && f.status === 'scheduled' && f.kickoff > now && f.kickoff < now + 7 * D);
+      const up = mine.filter((f) => f.status === 'scheduled' && f.kickoff > now && f.kickoff < now + 7 * D);
       if (!up.length) continue;
       const soon = Math.min(...up.map((f) => f.kickoff));
+      const missing = up.some((f) => !f.selections.length && f.kickoff < now + 3 * D);
       const maxAge = soon - now < D ? 6 * H : soon - now < 3 * D ? 24 * H : 48 * H;
-      if (now - (st.oddsAt[lg.code] ?? 0) > maxAge) tasks.push({ lg, soon });
+      if (now - (st.oddsAt[lg.code] ?? 0) > (missing ? Math.min(maxAge, 12 * H) : maxAge)) tasks.push({ kind: 'odds', lg, prio: soon - now < D ? 1 : 2, soon });
     }
-    tasks.sort((a, b) => a.soon - b.soon);
-    for (const { lg } of tasks) {
-      if (spentToday() + ODDS_COST > budget || (remaining ?? Infinity) - ODDS_COST < RESERVE) {
-        log(`Odds ${lg.name}: skipped (daily credit share used)`);
+    tasks.sort((a, b) => a.prio - b.prio || a.soon - b.soon);
+
+    for (const t of tasks) {
+      const left = remaining ?? Infinity;
+      if (t.kind === 'scores') {
+        if (left < 2) continue;
+        const json = (await call(`/sports/${t.lg.oddsApiKey}/scores`, { daysFrom: 3, dateFormat: 'unix' }, 2)) as any[];
+        let n = 0;
+        for (const ev of Array.isArray(json) ? json : []) {
+          const f = fixtures.get(`oa:${ev.id}`);
+          if (!f) continue;
+          const next = applyOaScore(f, ev, now);
+          if (next.status === 'finished' && f.status !== 'finished') n++;
+          fixtures.set(f.id, next);
+        }
+        (st.scoresAt ??= {})[t.lg.code] = now;
+        log(`Results ${t.lg.name}: ${n} new`);
+        continue;
+      }
+      if (spentToday() + ODDS_COST > budget || left - ODDS_COST < RESERVE) {
+        log(`Odds ${t.lg.name}: skipped (daily credit share used)`);
         continue;
       }
       const json = (await call(
-        `/sports/${lg.oddsApiKey}/odds`,
+        `/sports/${t.lg.oddsApiKey}/odds`,
         { regions: 'eu', markets: 'h2h,totals', oddsFormat: 'decimal', dateFormat: 'unix', commenceTimeTo: isoNoMs(now + 8 * D) },
         ODDS_COST,
       )) as any[];
       let matched = 0;
       for (const ev of Array.isArray(json) ? json : []) {
-        const p = parseOaEvent(ev, lg.code, now);
-        if (!p.selections.length || !p.model) continue;
-        const target = matchFixture(lg.code, p.kickoff, p.home.name, p.away.name);
-        if (!target) continue;
+        const p = parseOaEvent(ev, t.lg.code, now);
+        if (!p.selections.length || !p.model || p.kickoff <= now) continue;
+        const target = standalone ? fixtures.get(p.id) : matchFixture(t.lg.code, p.kickoff, p.home.name, p.away.name);
+        if (!target || target.status === 'finished') continue;
         matched++;
         fixtures.set(target.id, { ...target, selections: p.selections, model: p.model, margin: p.margin, oddsUpdatedAt: now, ref: { ...target.ref, marketAt: now } });
       }
-      st.oddsAt[lg.code] = now;
-      log(`Odds ${lg.name}: ${matched} matches with bookmaker prices`);
+      st.oddsAt[t.lg.code] = now;
+      log(`Odds ${t.lg.name}: ${matched} matches with bookmaker prices`);
     }
     status.remaining = remaining;
   }
@@ -414,7 +505,8 @@ export async function runRobot(opts: {
     } else {
       const xg = expectedGoals(ratings, f.home.id, f.away.id);
       if (!xg) {
-        fixtures.set(f.id, { ...f, selections: [] });
+        // no ratings (e.g. fixtures from The Odds API): keep any bookmaker prices it has
+        if (!marketAt) fixtures.set(f.id, { ...f, selections: [] });
         continue;
       }
       model = { lh: r4(xg.lh), la: r4(xg.la), rho: -0.05 };
@@ -433,8 +525,12 @@ export async function runRobot(opts: {
   // 6. Anything that has kicked off is closed for predictions
   for (const f of fixtures.values()) if (f.status === 'scheduled' && f.kickoff <= now) fixtures.set(f.id, { ...f, status: 'live', updatedAt: now });
 
-  if (espnOk === 0 && espnFail > 0) status.error = 'Could not load matches from the match feed.';
-  else status.okAt = now;
+  status.feedOk = espnOk > 0;
+  if (espnOk === 0 && espnFail > 0) {
+    status.feedError = 'The match feed refused or could not be reached, so goalscorer, corner and card markets are not available.';
+    if (!key || status.oddsError) status.error = key ? `No match source worked. ${status.oddsError}` : 'The match feed could not be reached, and no ODDS_API_KEY is set as a fallback.';
+  }
+  if (!status.error) status.okAt = now;
   const data: LiveData = {
     version: DATA_VERSION,
     generatedAt: now,

@@ -215,4 +215,46 @@ describe('data robot', () => {
     expect(bad.data.status.okAt).toBe(ok.data.status.okAt);
     expect(bad.data.fixtures.find((f) => f.id === 'es:e1')!.selections.length).toBeGreaterThan(0);
   });
+
+  it('falls back to The Odds API for fixtures, odds and results when the feed is blocked', async () => {
+    const { espn } = fakeEspn({ down: true });
+    let remaining = 400;
+    const up = { id: 'u1', commence_time: Math.floor((NOW + 20 * H) / 1000), home_team: 'Arsenal', away_team: 'Chelsea' };
+    const old = { id: 'o1', commence_time: Math.floor((NOW - 20 * H) / 1000), home_team: 'Spurs', away_team: 'Leeds' };
+    const book = { key: 'bm', markets: [{ key: 'h2h', outcomes: [{ name: 'Arsenal', price: 1.9 }, { name: 'Chelsea', price: 4.2 }, { name: 'Draw', price: 3.6 }] }] };
+    const get: ApiGet = async (path) => {
+      if (path === '/sports') return { json: [{ key: 'soccer_epl', active: true }], remaining };
+      if (path === '/sports/soccer_epl/events') return { json: [up], remaining };
+      if (path.endsWith('/events')) return { json: [], remaining };
+      if (path.endsWith('/odds')) return { json: [{ ...up, bookmakers: [book] }], remaining: (remaining -= 2) };
+      if (path.endsWith('/scores')) return { json: [{ ...old, completed: true, scores: [{ name: 'Spurs', score: '1' }, { name: 'Leeds', score: '0' }] }], remaining: (remaining -= 2) };
+      throw new Error(path);
+    };
+    const r1 = await runRobot({ key: 'k', prev: null, prevState: null, now: NOW, get, espn });
+    expect(r1.data.status.error).toBeUndefined();
+    expect(r1.data.status.feedOk).toBe(false);
+    const fx = r1.data.fixtures.find((f) => f.id === 'oa:u1')!;
+    expect(fx.selections.find((s) => s.key === '1X2:H')!.src).toBe('market');
+    // a match from an earlier run gets its result
+    const prev = { ...r1.data, fixtures: [...r1.data.fixtures, { id: 'oa:o1', source: 'oddsapi' as const, league: 'EPL' as const, kickoff: NOW - 20 * H, home: { id: 'Spurs', name: 'Spurs' }, away: { id: 'Leeds', name: 'Leeds' }, status: 'live' as const, selections: [], updatedAt: NOW - 20 * H }] };
+    const r2 = await runRobot({ key: 'k', prev, prevState: r1.state, now: NOW + H, get, espn });
+    expect(r2.data.fixtures.find((f) => f.id === 'oa:o1')!.score).toEqual({ home: 1, away: 0 });
+    expect(r2.data.fixtures.find((f) => f.id === 'oa:u1')!.selections.length).toBeGreaterThan(0);
+  });
+
+  it('merges bookmaker prices from the published file into feed fixtures (browser mode)', async () => {
+    const { espn } = fakeEspn();
+    const base = await runUntilCaughtUp(espn);
+    const market = {
+      id: 'oa:x', source: 'oddsapi' as const, league: 'EPL' as const, kickoff: NOW + 20 * H + 5 * 60_000,
+      home: { id: 'Arsenal', name: 'Arsenal' }, away: { id: 'Chelsea', name: 'Chelsea FC' }, status: 'scheduled' as const, updatedAt: NOW,
+      selections: [{ key: '1X2:H', odds: 1.55, fair: 0.62, src: 'market' as const }, { key: '1X2:D', odds: 4.2, fair: 0.23, src: 'market' as const }, { key: '1X2:A', odds: 6.0, fair: 0.15, src: 'market' as const }],
+      model: { lh: 2.1, la: 0.8, rho: -0.05 }, margin: 0.05, oddsUpdatedAt: NOW, ref: { marketAt: NOW },
+    };
+    const r = await runRobot({ prev: base.data, prevState: base.state, now: NOW + 2 * 60_000, get: noOdds, espn, marketFixtures: [market] });
+    const f = r.data.fixtures.find((x) => x.id === 'es:e1')!;
+    expect(f.selections.find((s) => s.key === '1X2:H')!.odds).toBe(1.55);
+    expect(f.ref?.twin).toBe('oa:x');
+    expect(f.selections.some((s) => s.key.startsWith('SC:'))).toBe(true);
+  });
 });

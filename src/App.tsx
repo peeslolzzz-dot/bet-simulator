@@ -2,6 +2,7 @@ import { BarChart3, CalendarDays, History, Layers, Settings as Cog, Timer } from
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEAGUE } from './core/leagues';
 import { requestPersistence } from './data/db';
+import { maybeRunBrowserRobot } from './data/browserFeed';
 import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, tickMinutes } from './data/sync';
 import { useI18n } from './i18n';
 import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
@@ -72,6 +73,10 @@ export default function App() {
               if (opts.force) push(r.message, 'err');
             } else if (r.message !== 'fresh') setStatus('');
             await liveFetchResults(s, n, opts.force);
+            // goalscorer, corner and card markets: read the free match feed from this browser
+            if (s.provider === 'robot') void maybeRunBrowserRobot(n, opts.force).then((updated) => {
+              if (updated) void settleOpen('live', Date.now());
+            });
           }
         }
         await settleOpen(s.mode, n);

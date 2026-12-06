@@ -7,6 +7,7 @@ import { afTestConnection, AF_DEFAULT_BASE } from '../../data/apiFootball';
 import { db, kvGet } from '../../data/db';
 import { getUsage, type Usage } from '../../data/http';
 import type { FeedInfo } from '../../data/robotFeed';
+import { getFeedStatus, maybeRunBrowserRobot, testBrowserFeed } from '../../data/browserFeed';
 import { exportData, importData, resetProfile, todayUsage, type DayUsage } from '../../data/sync';
 import { useI18n } from '../../i18n';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
@@ -422,6 +423,7 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
       <Button variant="outline" size="sm" onClick={() => onRefresh()}>
         {t('settings.refreshNow')}
       </Button>
+      <BrowserFeedPanel now={now} />
       <details className="rounded-xl border border-line p-3">
         <summary className="cursor-pointer text-sm font-medium">{t('settings.robotSetup')}</summary>
         <p className="mt-2 text-sm text-muted">{t('settings.robotSetupIntro')}</p>
@@ -432,6 +434,48 @@ function RobotPanel({ now, onRefresh, lastErr }: { now: number; onRefresh: () =>
           <li>{t('settings.robotStep4')}</li>
         </ol>
       </details>
+    </div>
+  );
+}
+
+function BrowserFeedPanel({ now }: { now: number }) {
+  const { t, f } = useI18n();
+  const push = useToasts((x) => x.push);
+  const [busy, setBusy] = useState(false);
+  const st = useLiveQuery(() => getFeedStatus(), [now, busy]);
+  const test = async () => {
+    setBusy(true);
+    try {
+      const r = await testBrowserFeed(Date.now());
+      if (r.state === 'ok') {
+        push(t('settings.feedTestOk'), 'info');
+        await maybeRunBrowserRobot(Date.now(), true);
+      } else push(t('settings.feedTestBlocked', { message: r.message ?? '' }), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="text-sm font-medium">{t('settings.feedTitle')}</div>
+      <div className="mt-1 space-y-1 text-xs text-muted">
+        {!st && <p>{t('settings.feedUnknown')}</p>}
+        {st?.state === 'ok' && (
+          <>
+            <p className="text-win">{t('settings.feedOk')}</p>
+            {st.ranAt && <p className="num">{t('settings.feedRan', { time: f.dateTime(st.ranAt), matches: st.matches ?? 0, players: st.players ?? 0 })}</p>}
+            {st.catchingUp && <p>{t('settings.feedCatchingUp')}</p>}
+          </>
+        )}
+        {st?.state === 'blocked' && (
+          <p className="text-warn">
+            {t('settings.feedBlocked')} ({st.message})
+          </p>
+        )}
+      </div>
+      <Button variant="outline" size="sm" className="mt-2" onClick={test} disabled={busy}>
+        {busy ? t('settings.feedTesting') : t('settings.feedTest')}
+      </Button>
     </div>
   );
 }

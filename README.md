@@ -57,6 +57,9 @@ A small robot runs on GitHub's servers every 3 hours (`scripts/robot.ts`, run by
   - match result, total goals, handicap and BTTS from team ratings fitted to recent results (Champions League opponents are rated with results from other European leagues);
   - goalscorers from each player's share of his team's goals when he plays;
   - corners and cards from each team's recent averages.
+- **If the feed refuses GitHub's servers** (it currently answers HTTP 403 there), two things keep the app working:
+  - the robot falls back to The Odds API for fixtures, odds and results (needs the free `ODDS_API_KEY` secret below);
+  - the app reads the same feed **directly from your browser** while it is open (Settings → *Goalscorer, corner and card markets* → **Test match feed**). If the feed allows that, goalscorer, corner and card markets appear on real matches, with the robot's bookmaker prices merged in. If it refuses there too, those markets are simply not offered for live matches.
 - The robot keeps its memory (past results, player statistics) in `data/robot-state.json`. Building that history the first time takes a few runs (about half a day); until then some matches may show fewer markets.
 
 #### Optional: real bookmaker prices for the main markets

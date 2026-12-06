@@ -43,6 +43,8 @@ export async function refreshFromRobot(now: number): Promise<{ fixtures: number;
                 ...f,
                 ...(old.status === 'finished' && f.status !== 'finished' ? { status: old.status, score: old.score } : {}),
                 selections: f.selections.length ? f.selections : old.selections,
+                // keep the link set by the in-browser robot (same match from both sources)
+                ...(old.ref?.hiddenBy ? { ref: { ...f.ref, hiddenBy: old.ref.hiddenBy } } : {}),
               }
             : f,
         );
