@@ -390,9 +390,10 @@ export async function runRobot(opts: {
   let open: OpenData | undefined;
   const freeOdds = new Set<LeagueCode>();
   if (standalone && opts.http) {
-    st.open = { fd: { ...(st.open?.fd ?? {}) }, seasons: [...(st.open?.seasons ?? [])], norAt: st.open?.norAt };
+    st.open = { ...st.open, fd: { ...(st.open?.fd ?? {}) }, seasons: [...(st.open?.seasons ?? [])] };
     try {
-      open = await loadOpenData(opts.http, st.open, now);
+      const resultsDue = [...fixtures.values()].some((f) => f.ref?.fdDiv && f.status !== 'finished' && f.kickoff < now - 2 * H && f.kickoff > now - 8 * D);
+      open = await loadOpenData(opts.http, st.open, now, resultsDue);
       open.log.forEach(log);
       for (const u of open.upcoming) {
         const lg = u.dv === 'NOR' ? 'ELITE' : FD_DIVS.find((d) => d.dv === u.dv)?.league;

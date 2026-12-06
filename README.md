@@ -50,7 +50,7 @@ For **real matches**, use **Settings → Data source → Live data**. The defaul
 
 ### Automatic: the GitHub data robot (recommended, nothing to set up)
 
-A small robot runs on GitHub's servers every 3 hours (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file.
+A small robot runs on GitHub's servers every hour (`scripts/robot.ts`, run by `.github/workflows/deploy.yml`) and publishes `data/live.json` next to the app. The app simply reads that file.
 
 All sources below are free and need no key or account:
 
@@ -116,7 +116,7 @@ npm test
 
 ## Deploy to GitHub Pages
 
-The workflow in `.github/workflows/deploy.yml` runs the tests, builds the app, runs the data robot and publishes everything to the `gh-pages` branch. It runs on every push to `main`, every 3 hours, and on demand. GitHub Pages serves that branch.
+The workflow in `.github/workflows/deploy.yml` runs the tests, builds the app, runs the data robot and publishes everything to the `gh-pages` branch. It runs on every push to `main`, every hour, and on demand. GitHub Pages serves that branch.
 
 If the site does not appear, check **Settings → Pages**: the source should be **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`.
 

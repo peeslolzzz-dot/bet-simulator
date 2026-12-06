@@ -66,6 +66,8 @@ export interface OpenState {
   /** Season files already loaded once ("E0:2526"); past seasons are not downloaded again. */
   seasons: string[];
   norAt?: number;
+  /** Last download of the current season's result files. */
+  resultsAt?: number;
 }
 
 // ---------- CSV and time ----------
@@ -529,7 +531,11 @@ export interface OpenData {
   log: string[];
 }
 
-export async function loadOpenData(http: HttpGet, state: OpenState, now: number): Promise<OpenData> {
+/**
+ * Download what is due. `resultsDue`: matches are waiting for results, so the season files are
+ * read every 2 hours instead of every 6.
+ */
+export async function loadOpenData(http: HttpGet, state: OpenState, now: number, resultsDue = true): Promise<OpenData> {
   const lines: string[] = [];
   const log = (m: string) => lines.push(m);
   const add = (m: FdMatch) => {
@@ -538,10 +544,12 @@ export async function loadOpenData(http: HttpGet, state: OpenState, now: number)
   const cur = seasonCode(now),
     prevS = seasonCode(now, 1);
   let resultsOk = 0;
+  const readCurrent = now - (state.resultsAt ?? 0) > (resultsDue ? 2 : 6) * H - 10 * 60_000;
   for (const { dv } of FD_DIVS) {
     for (const s of [prevS, cur]) {
       const tag = `${dv}:${s}`;
       if (s !== cur && state.seasons.includes(tag)) continue;
+      if (s === cur && !readCurrent) continue;
       try {
         const rows = parseFdResults(await http(`${FD}/mmz4281/${s}/${dv}.csv`), dv);
         rows.forEach(add);
@@ -552,8 +560,9 @@ export async function loadOpenData(http: HttpGet, state: OpenState, now: number)
       }
     }
   }
-  // Norway: one big file with every season; once a day is plenty
-  if (now - (state.norAt ?? 0) > 20 * H) {
+  if (readCurrent && resultsOk) state.resultsAt = now;
+  // Norway: one big file with every season; twice a day is plenty
+  if (now - (state.norAt ?? 0) > (resultsDue ? 6 : 11) * H) {
     try {
       const rows = parseFdResults(await http(`${FD}/new/NOR.csv`), 'NOR').filter((m) => now - m.t < 400 * D);
       rows.forEach(add);
