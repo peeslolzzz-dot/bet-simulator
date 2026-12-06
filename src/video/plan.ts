@@ -28,7 +28,16 @@ export interface ResultCard extends MatchCard {
 
 const H = 3600_000;
 const SIDES: Side[] = ['H', 'D', 'A'];
-const PRIORITY: LeagueCode[] = ['UCL', 'EPL', 'LALIGA', 'SERIEA', 'BUNDES', 'ELITE'];
+const PRIORITY: LeagueCode[] = ['UCL', 'EPL', 'LALIGA', 'SERIEA', 'BUNDES'];
+/** Outside the Champions League and the Premier League, only matches with one of these clubs. */
+const BIG_CLUB = /real madrid|barcelona|atl[eé]tico|bayern|dortmund|leverkusen|\binter\b|milan|juventus|napoli|\broma\b|lazio|atalanta/i;
+
+/** A match worth a video: every Champions League and Premier League match, and big clubs elsewhere. */
+export function isBigMatch(f: Fixture): boolean {
+  if (f.league === 'UCL' || f.league === 'EPL') return true;
+  if (!PRIORITY.includes(f.league)) return false;
+  return BIG_CLUB.test(f.home.name) || BIG_CLUB.test(f.away.name);
+}
 
 function card(f: Fixture): MatchCard | null {
   const sel = (s: Side) => f.selections.find((x) => x.key === `1X2:${s}`);
@@ -54,7 +63,7 @@ const favourite = (c: MatchCard): Side => SIDES.reduce((b, s) => (c.p[s] > c.p[b
 /** Up to `max` matches kicking off in the next 36 hours: the bigger leagues first, then by time. */
 export function predictionsPlan(list: Fixture[], now: number, max = 5): MatchCard[] {
   const cards = list
-    .filter((f) => f.status === 'scheduled' && !f.ref?.hiddenBy && f.kickoff > now + 0.5 * H && f.kickoff < now + 36 * H)
+    .filter((f) => f.status === 'scheduled' && !f.ref?.hiddenBy && isBigMatch(f) && f.kickoff > now + 0.5 * H && f.kickoff < now + 36 * H)
     .map(card)
     .filter((c): c is MatchCard => !!c);
   // one or two per league before a third from any, so the video covers more fans
@@ -73,7 +82,7 @@ export function predictionsPlan(list: Fixture[], now: number, max = 5): MatchCar
 /** Finished matches of the last `days` days with the model's favourite and whether it won. */
 export function resultsPlan(list: Fixture[], now: number, days = 7, max = 8): ResultCard[] {
   return list
-    .filter((f) => f.status === 'finished' && f.score && !f.ref?.hiddenBy && f.kickoff > now - days * 24 * H && f.kickoff < now)
+    .filter((f) => f.status === 'finished' && f.score && !f.ref?.hiddenBy && isBigMatch(f) && f.kickoff > now - days * 24 * H && f.kickoff < now)
     .map((f) => {
       const c = card(f);
       if (!c) return null;

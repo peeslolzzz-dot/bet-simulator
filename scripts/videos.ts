@@ -1,7 +1,7 @@
 // Makes the short vertical videos (1080×1920 MP4, for TikTok, Reels and Shorts) from the published
 // match data, with no one at the keyboard. Run by .github/workflows/videos.yml:
 //   vite-node scripts/videos.ts <live.json> <out dir> [predictions|results|auto]
-// "auto" makes the predictions video when at least 3 priced matches kick off in the next 36
+// "auto" makes the predictions video when at least 2 big matches kick off in the next 36
 // hours, and the results video on Mondays. Each video gets a .txt with the post text.
 // Needs Playwright's Chromium and ffmpeg.
 import { spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ mkdirSync(outDir, { recursive: true });
 
 const jobs: { name: string; html: string; duration: number; text: string }[] = [];
 const preds = predictionsPlan(fixtures, now);
-if (kind === 'predictions' || (kind === 'auto' && preds.length >= 3)) {
+if (kind === 'predictions' || (kind === 'auto' && preds.length >= 2)) {
   if (preds.length) jobs.push({ name: `${day}-predictions`, ...predictionsVideo(preds, site, now), text: caption('predictions', preds, site) });
 }
 const results = resultsPlan(fixtures, now);
