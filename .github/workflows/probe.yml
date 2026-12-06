@@ -12,11 +12,13 @@ jobs:
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
           B='https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures'
           T=$(date -u +%F); Y=$(date -u -d yesterday +%F); N=$(date -u -d tomorrow +%F)
-          for lg in spanish-la-liga premier-league; do
-            u="urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3A$lg&useSdApi=false"
-            get "bbc_live_$lg.json" "$B?selectedEndDate=$T&selectedStartDate=$Y&todayDate=$T&$u"
-            get "bbc_past_$lg.json" "$B?selectedEndDate=$Y&selectedStartDate=$(date -u -d '3 days ago' +%F)&todayDate=$T&$u"
-          done
+          u="urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3Apremier-league&useSdApi=false"
+          get a.json "$B?selectedEndDate=$Y&selectedStartDate=$Y&todayDate=$T&$u"
+          get b.json "$B?selectedEndDate=$Y&selectedStartDate=$Y&todayDate=$Y&$u"
+          get c.json "$B?selectedEndDate=2026-12-31&selectedStartDate=2026-12-01&todayDate=$T&$u"
+          get d.json "$B?selectedEndDate=2026-12-06&selectedStartDate=2026-11-30&todayDate=$T&$u"
+          get e.json "$B?selectedEndDate=$T&selectedStartDate=$Y&todayDate=$Y&$u"
+          get f.json "$B?selectedEndDate=2026-11-30&selectedStartDate=2026-11-28&todayDate=2026-11-30&$u"
           date -u | tee -a status.txt
       - name: Save to the probe-data branch
         run: |
