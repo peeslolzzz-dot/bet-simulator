@@ -4,7 +4,8 @@ import { LEAGUES } from '../core/leagues';
 import type { LeagueCode, Profile } from '../core/types';
 import { AF_DEFAULT_BASE } from '../data/apiFootball';
 
-export type Lang = 'en' | 'no';
+/** English only (Norwegian was dropped). */
+export type Lang = 'en';
 /** 'robot' = data published by the GitHub data robot (no key in the browser). */
 export type LiveProvider = 'robot' | 'apifootball' | 'oddsapi';
 
@@ -48,7 +49,7 @@ const isLooser = (cur: number | null, next: number | null) => (cur === null ? fa
 export const useSettings = create<Settings>()(
   persist(
     (set, get) => ({
-      lang: navigator.language?.toLowerCase().startsWith('n') ? 'no' : 'en',
+      lang: 'en',
       mode: 'live',
       provider: 'robot',
       afKey: '',
@@ -95,14 +96,16 @@ export const useSettings = create<Settings>()(
     }),
     {
       name: 'pitchwise-settings',
-      version: 4,
+      version: 5,
       // v3: the app makes every price itself; the key-based sources are gone
       // v4: practice mode is gone; only real matches
+      // v5: English only
       migrate: (old: any) => {
         if (old) {
           old.provider = 'robot';
           old.mode = 'live';
           old.demoOffset = 0;
+          old.lang = 'en';
         }
         return old;
       },

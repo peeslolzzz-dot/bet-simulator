@@ -1,10 +1,9 @@
 import { useSettings, type Lang } from '../state/settings';
 import { en, type TKey } from './en';
-import { no } from './no';
 import { fmtLine, parseKey } from '../core/markets';
 import type { BetLeg } from '../core/types';
 
-const DICTS = { en, no } as const;
+const DICTS = { en } as const;
 
 export type T = (k: TKey, vars?: Record<string, string | number>) => string;
 
@@ -17,8 +16,8 @@ export function makeT(lang: Lang): T {
   };
 }
 
-export function makeFmt(lang: Lang) {
-  const locale = lang === 'no' ? 'nb-NO' : 'en-GB';
+export function makeFmt(_lang: Lang) {
+  const locale = 'en-GB';
   const n0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const n2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const p1 = new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -68,9 +67,9 @@ export function useI18n() {
 }
 
 /** Human label of one selection, e.g. "Arsenal", "Over 2.5", "Chelsea +0.25", "Haaland to score". */
-export function selLabel(t: T, key: string, home: string, away: string, lang: Lang, player?: string): string {
+export function selLabel(t: T, key: string, home: string, away: string, _lang: Lang, player?: string): string {
   const k = parseKey(key);
-  const dec = (x: number) => (lang === 'no' ? String(x).replace('.', ',') : String(x));
+  const dec = (x: number) => String(x);
   switch (k.market) {
     case '1X2':
       return k.side === 'H' ? home : k.side === 'A' ? away : t('sel.draw');

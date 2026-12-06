@@ -17,7 +17,7 @@ import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
-import { AdSlot } from './ui/AdSlot';
+import { AdSlot, ADS_ON } from './ui/AdSlot';
 
 // Charts are only loaded when the Stats tab is opened.
 const StatsView = lazy(() => import('./ui/stats/StatsView').then((m) => ({ default: m.StatsView })));
@@ -250,6 +250,11 @@ export default function App() {
               <div className="xl:hidden">
                 <h1 className="display mb-4 text-2xl font-semibold">{t('slip.title')}</h1>
                 {slip}
+                {ADS_ON && (
+                  <div className="mt-6">
+                    <AdSlot />
+                  </div>
+                )}
               </div>
             )}
             {tab === 'slip' && (

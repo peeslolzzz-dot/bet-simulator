@@ -22,7 +22,7 @@ A risk-free alternative to sports betting. You predict real football matches wit
 - **Virtual bankroll in dollars:** you start with $10,000 and get **$200 automatically every day**, including days you don't open the app. No top-ups, purchases or prizes.
 - **Statistics:** net P/L, ROI, hit rates, bankroll history, results by league, type and odds range, calibration (predicted probability vs. outcome, Brier score), expected vs. actual P/L and closing-line value.
 - **Responsible design:** no notifications and no casino games; optional daily limits (lowering is instant, raising takes 24 h); starting over takes 72 h.
-- **English and Norwegian.**
+- **English.**
 - **All data stays on the device** (IndexedDB), with backup export/import.
 
 ## Real matches only
@@ -95,7 +95,7 @@ src/core/props.ts  goalscorer, corner and card markets: pricing and settlement
 scripts/       robot entry point for GitHub Actions
 src/state/     settings and slip stores
 src/ui/        views: matches, slip, active, history, stats, settings
-src/i18n/      English and Norwegian
+src/i18n/      English texts
 ```
 
 ## Help

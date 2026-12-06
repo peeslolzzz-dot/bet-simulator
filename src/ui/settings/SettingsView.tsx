@@ -8,11 +8,11 @@ import { exportData, importData, todayUsage, type DayUsage } from '../../data/sy
 import { useI18n } from '../../i18n';
 import { install, isIos, useInstall } from '../install';
 import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings';
-import { Button, Card, Chip, Dialog, Field, Input, Segmented, useToasts } from '../kit';
+import { Button, Card, Chip, Dialog, Field, Input, useToasts } from '../kit';
 import { FavButton } from '../matches/MatchDetail';
 
 export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<void> }) {
-  const { t, f, lang } = useI18n();
+  const { t, f } = useI18n();
   const s = useSettings();
   const push = useToasts((x) => x.push);
   const [day, setDay] = useState<DayUsage | null>(null);
@@ -127,17 +127,6 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
                   </option>
                 ))}
             </select>
-          </Card>
-
-          <Card title={t('settings.language')}>
-            <Segmented
-              value={lang}
-              onChange={(v) => s.set({ lang: v })}
-              options={[
-                { value: 'en', label: 'English' },
-                { value: 'no', label: 'Norsk' },
-              ]}
-            />
           </Card>
 
           <Card title={t('settings.data')}>

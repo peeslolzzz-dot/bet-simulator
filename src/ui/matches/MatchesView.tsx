@@ -1,5 +1,5 @@
 import { ChevronDown, RefreshCw, Search, Star } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { LEAGUE, LEAGUES } from '../../core/leagues';
 import { dayKey } from '../../core/time';
 import type { Fixture, LeagueCode } from '../../core/types';
@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { useSettings } from '../../state/settings';
 import { useSlip } from '../../state/slip';
 import { Chip, Empty, Segmented, cx } from '../kit';
+import { AdSlot, ADS_ON } from '../AdSlot';
 import { MatchDetail } from './MatchDetail';
 import { OddsButton } from './OddsButton';
 
@@ -142,8 +143,14 @@ export function MatchesView({
               </div>
             </section>
           )}
-          {groupsLater.map(([k, fxs]) => (
-            <section key={k}>
+          {groupsLater.map(([k, fxs], gi) => (
+            <Fragment key={k}>
+            {gi === 1 && ADS_ON && (
+              <div className="xl:hidden">
+                <AdSlot />
+              </div>
+            )}
+            <section>
               <h2 className="sticky top-14 z-10 -mx-1 mb-2 bg-bg px-1 py-1.5 text-sm font-semibold text-muted first-letter:uppercase lg:top-0">
                 {k === today ? t('common.today') : k === tomorrow ? t('common.tomorrow') : f.dayLong(fxs[0].kickoff)}
               </h2>
@@ -153,6 +160,7 @@ export function MatchesView({
                 ))}
               </div>
             </section>
+            </Fragment>
           ))}
           {!later.length && !liveNow.length && <Empty>{t('matches.empty')}</Empty>}
         </>

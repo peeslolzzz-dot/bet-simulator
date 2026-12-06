@@ -91,7 +91,7 @@ function Markets({ fx }: { fx: Fixture }) {
   const comboLabel = (k: string) => {
     const [m, r, x] = k.split(':');
     const res = r === 'H' ? '1' : r === 'D' ? 'X' : '2';
-    const second = m === 'RB' ? (x === 'Y' ? t('sel.yes') : t('sel.no')) : `${x === 'O' ? t('sel.over') : t('sel.under')} ${lang === 'no' ? '2,5' : '2.5'}`;
+    const second = m === 'RB' ? (x === 'Y' ? t('sel.yes') : t('sel.no')) : `${x === 'O' ? t('sel.over') : t('sel.under')} 2.5`;
     return `${res} & ${second}`;
   };
   const simple = (title: string, keys: string[], cols: 2 | 3 = 2, lbl?: (k: string) => string) => {
@@ -217,7 +217,7 @@ function Markets({ fx }: { fx: Fixture }) {
                     {lines.flatMap((line) =>
                       (['O', 'U'] as const).map((side) => {
                         const sel = get(`TT:${team}:${line}:${side}`);
-                        const lbl = `${side === 'O' ? t('sel.over') : t('sel.under')} ${lang === 'no' ? String(line).replace('.', ',') : line}`;
+                        const lbl = `${side === 'O' ? t('sel.over') : t('sel.under')} ${line}`;
                         return <OddsButton key={`${line}${side}`} fx={fx} sel={sel} label={lbl} disabled={sel && dis(sel.key)} compact />;
                       }),
                     )}
@@ -278,7 +278,7 @@ function Markets({ fx }: { fx: Fixture }) {
 
 /** Over/under pairs for corners or cards. */
 function LinePairs({ fx, prefix, dis }: { fx: Fixture; prefix: 'COR' | 'CRD'; dis: (k: string) => boolean }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const lines = [...new Set(fx.selections.filter((s) => s.key.startsWith(prefix + ':') && !s.key.includes('MOST')).map((s) => parseKey(s.key).line!))].sort((a, b) => a - b);
   const get = (k: string) => fx.selections.find((s) => s.key === k);
   return (
@@ -286,7 +286,7 @@ function LinePairs({ fx, prefix, dis }: { fx: Fixture; prefix: 'COR' | 'CRD'; di
       {lines.map((line) =>
         (['O', 'U'] as const).map((side) => {
           const sel = get(`${prefix}:${line}:${side}`);
-          const lbl = `${side === 'O' ? t('sel.over') : t('sel.under')} ${lang === 'no' ? String(line).replace('.', ',') : line}`;
+          const lbl = `${side === 'O' ? t('sel.over') : t('sel.under')} ${line}`;
           return <OddsButton key={`${line}${side}`} fx={fx} sel={sel} label={lbl} disabled={sel && dis(sel.key)} compact />;
         }),
       )}
@@ -297,7 +297,6 @@ function LinePairs({ fx, prefix, dis }: { fx: Fixture; prefix: 'COR' | 'CRD'; di
 /** Player to be booked: one list per team, most likely first. */
 function PlayerCards({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
   const { t } = useI18n();
-  const [all, setAll] = useState(false);
   const rows = (fx.players ?? []).map((p) => ({ p, sel: fx.selections.find((s) => s.key === `PC:${p.id}`) })).filter((x) => x.sel);
   if (!rows.length) return null;
   const team = (side: 'H' | 'A') => rows.filter((x) => x.p.team === side).sort((a, b) => a.sel!.odds - b.sel!.odds);
@@ -309,9 +308,7 @@ function PlayerCards({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) 
             <div key={side}>
               <div className="mb-1 truncate text-[11px] font-semibold text-faint">{side === 'H' ? fx.home.name : fx.away.name}</div>
               <div className="space-y-1.5">
-                {team(side)
-                  .slice(0, all ? undefined : 4)
-                  .map(({ p, sel }) => (
+                {team(side).map(({ p, sel }) => (
                     <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_minmax(56px,72px)] items-center gap-2">
                       <span className="truncate text-sm">{p.name}</span>
                       <OddsButton fx={fx} sel={sel} label={t('sel.pc', { name: p.name })} disabled={sel && dis(sel.key)} bare />
@@ -322,14 +319,7 @@ function PlayerCards({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) 
           ) : null,
         )}
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-faint">{t('detail.pcNote')}</p>
-        {(team('H').length > 4 || team('A').length > 4) && (
-          <button onClick={() => setAll(!all)} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
-            {all ? t('sc.showFewer') : t('sc.showAll', { n: rows.length })}
-          </button>
-        )}
-      </div>
+      <p className="mt-2 text-[11px] text-faint">{t('detail.pcNote')}</p>
     </MarketBlock>
   );
 }
@@ -373,7 +363,6 @@ function CorrectScore({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean })
 /** Goalscorer table: one row per player, columns anytime / first / 2+ / hat-trick. */
 function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
   const { t } = useI18n();
-  const [all, setAll] = useState(false);
   const players = (fx.players ?? []).filter((p) => fx.selections.some((s) => s.key === `SC:ANY:${p.id}`));
   if (!players.length) return null;
   const get = (k: string) => fx.selections.find((s) => s.key === k);
@@ -385,7 +374,6 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
     ['3', t('sc.three')],
   ] as [string, string][]).filter(([k]) => fx.selections.some((s) => s.key.startsWith(`SC:${k}:`)));
   const team = (side: 'H' | 'A') => players.filter((p) => p.team === side);
-  const shown = (side: 'H' | 'A') => (all ? team(side) : team(side).slice(0, 4));
   const grid = cx(
     'grid items-center gap-1 sm:gap-2',
     cols.length === 4 ? 'grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))]' : cols.length === 3 ? 'grid-cols-[minmax(0,1fr)_repeat(3,minmax(46px,64px))]' : 'grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]',
@@ -405,7 +393,7 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
                 ))}
               </div>
               <div className="space-y-1.5">
-                {shown(side).map((p) => (
+                {team(side).map((p) => (
                   <div key={p.id} className={grid}>
                     <span className="truncate text-sm">{p.name}</span>
                     {cols.map(([k, l]) => {
@@ -418,11 +406,6 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
             </div>
           ) : null,
         )}
-        {players.length > 8 || team('H').length > 4 || team('A').length > 4 ? (
-          <button onClick={() => setAll(!all)} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
-            {all ? t('sc.showFewer') : t('sc.showAll', { n: players.length })}
-          </button>
-        ) : null}
       </div>
     </MarketBlock>
   );
