@@ -10,14 +10,32 @@ jobs:
         run: |
           mkdir -p out && cd out
           get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          B="https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures"
-          q() { echo "selectedEndDate=$2&selectedStartDate=$1&todayDate=$1&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament-collection%3Acollated&useSdApi=false"; }
-          get bbc_1125.json "$B?$(q 2026-11-25 2026-11-25)"
-          get bbc_1129.json "$B?$(q 2026-11-29 2026-11-29)"
-          get bbc_range.json "$B?$(q 2026-11-28 2026-11-30)"
-          get bbc_tour.json "$B?selectedEndDate=2026-11-30&selectedStartDate=2026-11-01&todayDate=2026-11-30&urn=urn%3Abbc%3Asportsdata%3Afootball%3Atournament%3Apremier-league&useSdApi=false"
-          L=https://prod-public-api.livescore.com/v1/api/app
-          get ls_d4.json "$L/date/soccer/20261125/0?MD=1"
+          cat > ls.py <<'PY'
+          import json, time, urllib.request, os
+          L = 'https://prod-public-api.livescore.com/v1/api/app'
+          def get(path):
+              req = urllib.request.Request(L + path, headers={'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)'})
+              time.sleep(0.3)
+              with urllib.request.urlopen(req, timeout=30) as r: return json.load(r)
+          ours = {('england','premier-league'),('spain','laliga'),('italy','serie-a'),('germany','bundesliga'),('norway','eliteserien')}
+          out = {}
+          for d in ['20261125','20261126','20261128','20261129','20261130']:
+              day = get(f'/date/soccer/{d}/0?MD=1')
+              json.dump(day, open(f'lsday_{d}.json','w'))
+              for s in day.get('Stages', []):
+                  if (s.get('Ccd'), s.get('Scd')) in ours or s.get('Ccd') == 'champions-league':
+                      for e in s['Events']:
+                          eid = e['Eid']
+                          if e.get('Eps') not in ('FT','AET','AP'): continue
+                          rec = {'stage': [s.get('Ccd'), s.get('Scd')], 'ev': e}
+                          for k in ('incidents','lineups','statistics'):
+                              try: rec[k] = get(f'/{k}/soccer/{eid}?MD=1')
+                              except Exception as x: rec[k] = {'error': str(x)}
+                          out[eid] = rec
+          json.dump(out, open('ls_details.json','w'))
+          print(len(out))
+          PY
+          python3 ls.py | tee -a status.txt
       - name: Save to the probe-data branch
         run: |
           cd out
