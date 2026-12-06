@@ -1,0 +1,77 @@
+name: Make videos
+
+# Every morning: films the short vertical videos (scripts/videos.ts) from the published match data
+# and keeps the last 14 days of them on the "videos" branch, each with its post text:
+# https://github.com/peeslolzzz-dot/bet-simulator/tree/videos
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: predictions, results or auto
+        default: auto
+
+permissions:
+  contents: write
+
+concurrency:
+  group: videos
+
+jobs:
+  videos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Video tools (ffmpeg, the Inter font, a browser to draw the frames)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-inter >/dev/null
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Film
+        env:
+          SITE_LABEL: ${{ vars.SITE_DOMAIN || 'peeslolzzz-dot.github.io/bet-simulator' }}
+        run: |
+          git fetch -q --depth=1 origin gh-pages
+          git show FETCH_HEAD:data/live.json > "$RUNNER_TEMP/live.json"
+          npx vite-node scripts/videos.ts "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/new" "${{ inputs.kind || 'auto' }}"
+      - name: Keep the last 14 days on the videos branch
+        run: |
+          shopt -s nullglob
+          new=("$RUNNER_TEMP"/new/*)
+          [ ${#new[@]} -gt 0 ] || { echo "No new videos."; exit 0; }
+          out="$RUNNER_TEMP/branch"; mkdir -p "$out"
+          if git fetch -q --depth=1 origin videos; then
+            git --work-tree="$out" checkout FETCH_HEAD -- . 2>/dev/null || true
+            git reset -q
+          fi
+          cp "$RUNNER_TEMP"/new/* "$out"/
+          cutoff=$(date -u -d '14 days ago' +%F)
+          for f in "$out"/20*; do n=$(basename "$f"); [[ "${n:0:10}" < "$cutoff" ]] && rm -f "$f"; done
+          cd "$out"
+          {
+            echo "# Pitchwise videos"
+            echo
+            echo "Made automatically every morning from the app's own numbers. Tap a video, then the download button."
+            echo
+            for v in $(ls -r *.mp4); do
+              b="${v%.mp4}"
+              echo "## $b"
+              echo
+              echo "[Video]($v) · [Cover]($b.jpg)"
+              echo
+              echo '```'
+              cat "$b.txt"
+              echo '```'
+              echo
+            done
+          } > README.md
+          rm -rf .git && git init -q -b videos && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Videos $(date -u +%F)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" videos
