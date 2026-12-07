@@ -1,0 +1,53 @@
+name: Rebuild a stored game
+# Keeps only the predictions placed from a given time (the player's own game, after two separate
+# games were wrongly combined): a fresh start then, those predictions' stakes and returns, and the
+# daily allowance from the next day on. Devices still holding the old game take this one (retired).
+on:
+  workflow_dispatch:
+    inputs:
+      game: { description: 'Short game code from "Inspect stored games"', required: true }
+      keep_from: { description: 'UTC time the kept game started, e.g. 2026-12-07T07:09:00Z', required: true }
+permissions:
+  contents: read
+env:
+  SA: ${{ secrets.FIREBASE_SA || secrets.FIRENAME_SA || secrets.FIRENAME__SA }}
+  GAME: ${{ inputs.game }}
+  FROM: ${{ inputs.keep_from }}
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          export T=$(gcloud auth print-access-token); rm -f "$RUNNER_TEMP/sa.json"
+          cat > r.py <<'PY'
+          import json, base64, gzip, hashlib, os, time, datetime, urllib.request
+          T, GAME = os.environ['T'], os.environ['GAME']
+          start = int(datetime.datetime.fromisoformat(os.environ['FROM'].replace('Z', '+00:00')).timestamp() * 1000)
+          base = 'https://firestore.googleapis.com/v1/projects/pitch-87f7c/databases/(default)/documents/users'
+          req = lambda url, data=None, method='GET': json.load(urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})))
+          docs = [d for d in req(base + '?pageSize=50').get('documents', []) if hashlib.sha1(d['name'].encode()).hexdigest()[:6] == GAME]
+          assert len(docs) == 1, 'game not found'
+          d = docs[0]
+          g = json.loads(gzip.decompress(base64.b64decode(d['fields']['game']['bytesValue'])))
+          bal = lambda g: round(sum(e['amount'] for e in g['ledger'] if e['profile'] == 'live'), 2)
+          old = min(e['ts'] for e in g['ledger'] if e['type'] == 'start' and e['profile'] == 'live')
+          print('before: balance', bal(g), 'bets', len(g['bets']))
+          bets = [b for b in g['bets'] if b['profile'] != 'live' or b['placedAt'] >= start]
+          ids = {b['id'] for b in bets}
+          day = lambda ts: (datetime.datetime.fromtimestamp(ts / 1000, datetime.timezone.utc) + datetime.timedelta(hours=1)).date()  # Norway
+          ledger = [{'profile': 'live', 'ts': start, 'type': 'start', 'amount': 10000}]
+          for e in g['ledger']:
+              if e['profile'] != 'live': ledger.append(e)
+              elif e['type'] in ('stake', 'return') and e.get('betId') in ids: ledger.append(e)
+              elif e['type'] == 'allowance' and day(e['ts']) > day(start): ledger.append(e)
+          ledger.sort(key=lambda e: e['ts'])
+          n = {'bets': sorted(bets, key=lambda b: b['placedAt']), 'ledger': ledger, 'allowance': g['allowance'], 'resetAt': g.get('resetAt', {}), 'retired': sorted(set(g.get('retired', []) + [old]))}
+          print('after: balance', bal(n), 'bets', len(n['bets']), 'open', sum(b['status'] == 'open' for b in n['bets']))
+          body = json.dumps({'fields': {'game': {'bytesValue': base64.b64encode(gzip.compress(json.dumps(n, separators=(',', ':')).encode())).decode()}, 'at': {'timestampValue': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, 'v': {'integerValue': '1'}}}).encode()
+          req('https://firestore.googleapis.com/v1/' + d['name'] + '?updateMask.fieldPaths=game&updateMask.fieldPaths=at&updateMask.fieldPaths=v', body, 'PATCH')
+          print('saved')
+          PY
+          python3 r.py
