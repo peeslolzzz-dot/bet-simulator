@@ -6,12 +6,6 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Club Elo ratings (free, no key)
-        continue-on-error: true
-        run: |
-          mkdir -p out
-          curl -sS -m 30 -A "Mozilla/5.0 (compatible; football-simulator-robot)" "http://api.clubelo.com/$(date -u +%F)" -o out/clubelo.csv -w 'clubelo %{http_code} %{size_download}\n' || true
-          head -3 out/clubelo.csv; grep -iE "ManUnited|RBLeipzig|Villarreal|Viking|Barcelona|ManCity" out/clubelo.csv || true
       - name: Check the live site
         run: |
           mkdir -p out && cd out
