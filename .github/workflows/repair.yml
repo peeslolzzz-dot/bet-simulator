@@ -1,0 +1,43 @@
+name: Repair a stored game
+# Adds a one-off correction to one stored game (picked by the short code "Inspect stored games"
+# prints). Runs once per game: a game that already has a correction is left alone.
+on:
+  workflow_dispatch:
+    inputs:
+      game: { description: 'Short game code from "Inspect stored games"', required: true }
+      amount: { description: 'Amount to add', required: true }
+permissions:
+  contents: read
+env:
+  SA: ${{ secrets.FIREBASE_SA || secrets.FIRENAME_SA || secrets.FIRENAME__SA }}
+  GAME: ${{ inputs.game }}
+  AMOUNT: ${{ inputs.amount }}
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repair
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          export T=$(gcloud auth print-access-token); rm -f "$RUNNER_TEMP/sa.json"
+          cat > r.py <<'PY'
+          import json, base64, gzip, hashlib, os, time, urllib.request
+          T, GAME, AMOUNT = os.environ['T'], os.environ['GAME'], float(os.environ['AMOUNT'])
+          base = 'https://firestore.googleapis.com/v1/projects/pitch-87f7c/databases/(default)/documents/users'
+          req = lambda url, data=None, method='GET': json.load(urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})))
+          docs = [d for d in req(base + '?pageSize=50').get('documents', []) if hashlib.sha1(d['name'].encode()).hexdigest()[:6] == GAME]
+          assert len(docs) == 1, 'game not found'
+          d = docs[0]
+          g = json.loads(gzip.decompress(base64.b64decode(d['fields']['game']['bytesValue'])))
+          bal = lambda: round(sum(e['amount'] for e in g['ledger'] if e['profile'] == 'live'), 2)
+          print('balance before', bal())
+          if any(e['type'] == 'adjust' for e in g['ledger']):
+              print('already repaired'); raise SystemExit(0)
+          g['ledger'].append({'profile': 'live', 'ts': int(time.time() * 1000), 'type': 'adjust', 'amount': AMOUNT})
+          print('balance after', bal())
+          body = json.dumps({'fields': {'game': {'bytesValue': base64.b64encode(gzip.compress(json.dumps(g, separators=(',', ':')).encode())).decode()}, 'at': {'timestampValue': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, 'v': {'integerValue': '1'}}}).encode()
+          req('https://firestore.googleapis.com/v1/' + d['name'] + '?updateMask.fieldPaths=game&updateMask.fieldPaths=at&updateMask.fieldPaths=v', body, 'PATCH')
+          print('saved')
+          PY
+          python3 r.py
