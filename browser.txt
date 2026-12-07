@@ -1,0 +1,6 @@
+CONSOLE  Access to fetch at 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard' from origin 'https://playpitchwise.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+CONSOLE  Failed to load resource: net::ERR_FAILED
+TEXT  Pitchwise | $10,000 | Matches | Daily challenge | #1 | You got 0/3 | All | My teams | Premier League | Champions League | Europa League | Conference League | La Liga | Serie A | Bundesliga | Ligue 1 | Championship | Internationals | Eliteserien | Next 7 days | Today | Tomorrow | Live now | 57' | SA 
+CONSOLE #friends Access to fetch at 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard' from origin 'https://playpitchwise.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+CONSOLE #friends Failed to load resource: net::ERR_FAILED
+TEXT #friends Pitchwise | $10,000 | Friends |  | Log in with Google to add friends. You see each other's balance, profit and predictions, and race on a friends leaderboard. |  | Continue with Google | Play with friends | New cup |  | Log in with Google and your friends’ picks show up by themselves: no links to sw

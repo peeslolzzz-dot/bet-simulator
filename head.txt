@@ -1,0 +1,46 @@
+HTTP/2 200 
+server: GitHub.com
+content-type: text/html; charset=utf-8
+last-modified: Mon, 07 Dec 2026 20:58:27 GMT
+access-control-allow-origin: *
+etag: "6b171df3-1252"
+expires: Mon, 07 Dec 2026 21:14:00 GMT
+cache-control: max-age=600
+x-proxy-cache: MISS
+x-github-request-id: 95CC:24A109:1EA51D:224C32:6B171F40
+x-github-edge-region: iad
+accept-ranges: bytes
+age: 0
+date: Mon, 07 Dec 2026 21:04:00 GMT
+via: 1.1 varnish
+x-served-by: cache-pdk-kpdk2140074-PDK
+x-cache: MISS
+x-cache-hits: 0
+x-timer: S1796677441.860199,VS0,VE41
+vary: Accept-Encoding
+x-fastly-request-id: 11763f5310a14a9655e38835275c6a82608e88af
+content-length: 4690
+
+HTTP/2 200 
+server: GitHub.com
+content-type: application/javascript; charset=utf-8
+last-modified: Mon, 07 Dec 2026 20:58:27 GMT
+access-control-allow-origin: *
+etag: "6b171df3-baa"
+expires: Mon, 07 Dec 2026 21:14:00 GMT
+cache-control: max-age=600
+x-proxy-cache: MISS
+x-github-request-id: 99B2:17B64D:1352A5:17EB1A:6B171F40
+x-github-edge-region: iad
+accept-ranges: bytes
+age: 0
+date: Mon, 07 Dec 2026 21:04:00 GMT
+via: 1.1 varnish
+x-served-by: cache-pdk-kpdk2140052-PDK
+x-cache: MISS
+x-cache-hits: 0
+x-timer: S1796677441.942167,VS0,VE42
+vary: Accept-Encoding
+x-fastly-request-id: 3bcf763ec90e1abf5a9a42f1dcf528579c56d56f
+content-length: 2986
+
