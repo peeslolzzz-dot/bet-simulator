@@ -4,6 +4,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function cup(code) { return get(/databases/$(database)/documents/cups/$(code)).data; }
+    function invite(token) { return get(/databases/$(database)/documents/invites/$(token)).data; }
 
     // each player's own game (predictions and balance), readable and writable only by them
     match /users/{uid} {
@@ -45,6 +46,45 @@ service cloud.firestore {
         // delete an account
         allow delete: if signedIn() && resource.data.uid == request.auth.uid;
       }
+    }
+
+    // a player's card (balance, profit/loss, latest predictions): only they and their friends see it
+    match /profiles/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid
+        || exists(/databases/$(database)/documents/profiles/$(uid)/friends/$(request.auth.uid)));
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'photo', 'balance', 'pl', 'staked', 'settled', 'won', 'lost', 'open', 'best', 'days', 'recent', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 24
+        && request.resource.data.balance is number
+        && request.resource.data.recent is list && request.resource.data.recent.size() <= 20;
+      allow delete: if signedIn() && request.auth.uid == uid;
+
+      // friends: written by the one who accepts a friend link, on both lists at once, while the
+      // link is valid. Either friend may end it.
+      match /friends/{fid} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && uid != fid
+          && request.resource.data.keys().hasOnly(['invite', 'name', 'at'])
+          && request.resource.data.invite is string
+          && request.resource.data.name is string && request.resource.data.name.size() <= 24
+          && request.time < invite(request.resource.data.invite).until
+          && ((request.auth.uid == uid && invite(request.resource.data.invite).from == fid)
+            || (request.auth.uid == fid && invite(request.resource.data.invite).from == uid));
+        allow delete: if signedIn() && (request.auth.uid == uid || request.auth.uid == fid);
+      }
+    }
+
+    // a friend link: anyone with it may see whose it is; it lasts a week
+    match /invites/{token} {
+      allow get: if true;
+      allow list: if signedIn() && resource.data.from == request.auth.uid;
+      allow create: if signedIn() && token.matches('^[a-z0-9]{12,32}$')
+        && request.resource.data.keys().hasOnly(['from', 'name', 'until'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 24
+        && request.resource.data.until is timestamp
+        && request.resource.data.until < request.time + duration.value(8, 'd');
+      allow delete: if signedIn() && resource.data.from == request.auth.uid;
     }
   }
 }

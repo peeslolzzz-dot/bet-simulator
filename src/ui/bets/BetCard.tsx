@@ -8,7 +8,7 @@ import { legLabel, useI18n } from '../../i18n';
 import { Badge, cx, useToasts } from '../kit';
 import { legColor, shareSlip } from './shareSlip';
 
-export function BetCard({ bet, lookup, now }: { bet: Bet; lookup?: Map<string, Fixture>; now: number }) {
+export function BetCard({ bet, lookup, now, readOnly }: { bet: Bet; lookup?: Map<string, Fixture>; now: number; readOnly?: boolean }) {
   const { t, f, lang } = useI18n();
   const cat = betCategory(bet);
   const settled = bet.status === 'settled';
@@ -60,14 +60,16 @@ export function BetCard({ bet, lookup, now }: { bet: Bet; lookup?: Map<string, F
               {bet.outcome === 'won' ? t('history.won') : bet.outcome === 'lost' ? t('history.lost') : t('history.void')}
             </Badge>
           ) : null}
-          <button
-            onClick={share}
-            disabled={sharing}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted hover:border-line2 hover:text-ink disabled:opacity-50"
-          >
-            <Share2 size={13} />
-            {t('share.button')}
-          </button>
+          {!readOnly && (
+            <button
+              onClick={share}
+              disabled={sharing}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted hover:border-line2 hover:text-ink disabled:opacity-50"
+            >
+              <Share2 size={13} />
+              {t('share.button')}
+            </button>
+          )}
         </div>
       </header>
       <ul className="divide-y divide-line">

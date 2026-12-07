@@ -1,11 +1,12 @@
 // The Google account, when the player logs in: who it is, and keeping the game (predictions and
 // balance) the same on every device. Firebase itself (./fb) only loads for players who log in.
 import { create } from 'zustand';
+import { cardKey, makeCard } from '../core/friends';
 import { emptyGame, gameKey, mergeGame, type Game } from '../core/merge';
 import type { Bet, LedgerEntry } from '../core/types';
 import { db } from '../data/db';
 import { useCups } from '../state/cups';
-import type { Who } from './fb';
+import type { Friend, Who } from './fb';
 
 type FB = typeof import('./fb');
 
@@ -21,8 +22,12 @@ const FLAG = 'pw:account';
 export const useAccount = create<Account>(() => ({ status: localStorage.getItem(FLAG) ? 'loading' : 'out', user: null, syncedAt: null, error: null }));
 
 
+/** My friends and their cards (while logged in). */
+export const useFriends = create<{ friends: Record<string, Friend>; loaded: boolean }>(() => ({ friends: {}, loaded: false }));
+
 let fbp: Promise<FB> | null = null;
 let stopGame: (() => void) | null = null;
+let stopFriends: (() => void) | null = null;
 
 /** Loads Firebase and follows the login state (once). */
 export function cloud(): Promise<FB> {
@@ -31,6 +36,9 @@ export function cloud(): Promise<FB> {
       fb.watchUser((u) => {
         stopGame?.();
         stopGame = null;
+        stopFriends?.();
+        stopFriends = null;
+        useFriends.setState({ friends: {}, loaded: false });
         if (!u) {
           localStorage.removeItem(FLAG);
           useAccount.setState({ status: 'out', user: null, syncedAt: null });
@@ -42,6 +50,7 @@ export function cloud(): Promise<FB> {
         const cups = useCups.getState();
         if (!cups.me.name && u.name) cups.setName(u.name.split(' ')[0]);
         stopGame = fb.watchGame((remote) => void onRemote(fb, remote));
+        stopFriends = fb.watchFriends((friends) => useFriends.setState({ friends, loaded: true }));
       });
       return fb;
     });
@@ -77,9 +86,14 @@ export async function logOut(): Promise<void> {
 }
 
 export async function deleteAccount(): Promise<void> {
+  deleting = true;
   const fb = await cloud();
   const codes = Object.values(useCups.getState().cups).flatMap((c) => (c.code ? [c.code] : []));
-  await fb.deleteAccount(codes);
+  try {
+    await fb.deleteAccount(codes);
+  } finally {
+    deleting = false;
+  }
   for (const c of codes) useCups.getState().remove(c);
 }
 
@@ -126,9 +140,26 @@ function mergeIn(fb: FB): Promise<void> {
       await fb.saveGame(merged);
       pushed = key;
     }
+    await publishCard(fb, merged.bets, merged.ledger).catch((e) => console.error('card', e));
     useAccount.setState({ syncedAt: Date.now() });
   });
 }
+
+let cardSent = '';
+let deleting = false;
+/** The card my friends see, saved when it changed. */
+async function publishCard(fb: FB, bets: Bet[], ledger: LedgerEntry[]) {
+  const user = useAccount.getState().user;
+  if (!user || deleting) return;
+  const card = makeCard(myName(), user.photo, bets, ledger, Date.now());
+  const key = `${user.uid}|${cardKey(card)}`;
+  if (key === cardSent) return;
+  await fb.saveCard(card);
+  cardSent = key;
+}
+
+/** The name friends see: the one chosen for cups, else the Google first name. */
+export const myName = () => useCups.getState().me.name || useAccount.getState().user?.name.split(' ')[0] || 'Player';
 
 async function onRemote(fb: FB, g: Game | null) {
   remote = g;
@@ -140,4 +171,25 @@ async function onRemote(fb: FB, g: Game | null) {
 export async function pushGame(): Promise<void> {
   if (useAccount.getState().status !== 'in' || !gotRemote || !fbp) return;
   await mergeIn(await fbp).catch((e) => console.error('sync', e));
+}
+
+// ---------- friends ----------
+
+/** My friend link (a new one each week). */
+export async function friendLink(): Promise<{ url: string; until: number }> {
+  const fb = await cloud();
+  const inv = await fb.myInvite(myName());
+  const site = /localhost|127\.0\.0\.1/.test(location.hostname) ? location.origin : `https://${location.host}`;
+  return { url: `${site}/?f=${inv.token}`, until: inv.until };
+}
+
+export async function acceptFriend(token: string, inv: import('./fb').Invite): Promise<void> {
+  const fb = await cloud();
+  await fb.acceptInvite(token, inv, myName());
+  await pushGame(); // my card is there for my new friend
+}
+
+export async function removeFriend(fid: string): Promise<void> {
+  const fb = await cloud();
+  await fb.removeFriend(fid);
 }

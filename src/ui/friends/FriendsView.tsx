@@ -15,6 +15,7 @@ import { useCups } from '../../state/cups';
 import { cloud, logIn, useAccount } from '../../cloud/account';
 import { GoogleButton } from '../GoogleButton';
 import { Button, Dialog, Field, Input, cx, useToasts } from '../kit';
+import { AcceptFriend, FriendsPanel, FriendView } from './People';
 
 /** Which screen of the tab is showing: the list, a new cup, or one cup (by id). */
 export const useFriendsNav = create<{ at: string | null; draft?: { name: string; mode: CupMode }; go: (at: string | null, draft?: { name: string; mode: CupMode }) => void }>((set) => ({
@@ -32,6 +33,8 @@ export function FriendsView({ fixtures, now }: { fixtures: Fixture[]; now: numbe
   const at = useFriendsNav((s) => s.at);
   const cups = useCups((s) => s.cups);
   if (at === 'new') return <NewCup fixtures={fixtures} now={now} />;
+  if (at?.startsWith('friend:')) return <FriendView id={at.slice(7)} now={now} />;
+  if (at?.startsWith('add:')) return <AcceptFriend token={at.slice(4)} />;
   if (at?.startsWith('join:')) return cups[at.slice(5)] ? <CupView cup={cups[at.slice(5)]} now={now} /> : <JoinCup code={at.slice(5)} />;
   if (at && cups[at]) return <CupView cup={cups[at]} now={now} />;
   return <CupList now={now} />;
@@ -50,14 +53,16 @@ function CupList({ now }: { now: number }) {
   const [code, setCode] = useState('');
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      <FriendsPanel now={now} />
+      <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="display text-2xl font-semibold">{t('cup.title')}</h1>
+        <h2 className="display text-xl font-semibold">{t('cup.title')}</h2>
         <Button variant="primary" size="sm" onClick={() => go('new')}>
           <Plus size={16} /> {t('cup.new')}
         </Button>
       </div>
-      {status === 'out' && <LoginCard text={t('cup.loginText')} />}
+      {status === 'out' && <p className="-mt-2 text-sm text-muted">{t('cup.loginText')}</p>}
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -115,6 +120,7 @@ function CupList({ now }: { now: number }) {
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }
@@ -246,7 +252,7 @@ function NewCup({ fixtures, now }: { fixtures: Fixture[]; now: number }) {
   );
 }
 
-function BackBar({ title, action }: { title: string; action?: React.ReactNode }) {
+export function BackBar({ title, action }: { title: string; action?: React.ReactNode }) {
   const go = useFriendsNav((s) => s.go);
   const { t } = useI18n();
   return (
@@ -713,7 +719,7 @@ function JoinCup({ code }: { code: string }) {
   );
 }
 
-function LoginCard({ text }: { text: string }) {
+export function LoginCard({ text }: { text: string }) {
   const status = useAccount((s) => s.status);
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-4 sm:flex-row sm:items-center">

@@ -114,6 +114,15 @@ export default function App() {
   const cupLink = useRef(new URLSearchParams(location.search));
   useEffect(() => {
     const q = cupLink.current;
+    // a friend link (?f=token): the add-friend screen
+    const friend = q.get('f')?.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (friend) {
+      cupLink.current = new URLSearchParams();
+      history.replaceState(null, '', location.pathname + '#friends');
+      useFriendsNav.getState().go(`add:${friend}`);
+      setTabState('friends');
+      return;
+    }
     // a live cup's link (?j=CODE): the join screen
     const join = q.get('j')?.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (join) {

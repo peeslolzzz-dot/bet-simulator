@@ -29,8 +29,10 @@ import {
   setDoc,
   Timestamp,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import type { Cup, CupEntry, CupMatch, CupMode } from '../core/cup';
+import type { Card } from '../core/friends';
 import type { Game } from '../core/merge';
 
 // The web app's public settings (not secret: they name the project; the database rules in
@@ -189,11 +191,124 @@ export async function leaveCup(code: string): Promise<void> {
   await deleteDoc(doc(fs, 'cups', code, 'players', id));
 }
 
+// ---------- friends ----------
+
+/** My card, the one my friends see (src/core/friends.ts). */
+export async function saveCard(card: Card): Promise<void> {
+  const id = uid();
+  if (!id) return;
+  await setDoc(doc(fs, 'profiles', id), card);
+}
+
+const TOKEN_ABC = 'abcdefghijkmnpqrstuvwxyz23456789';
+const DAY = 86_400_000;
+
+/** My friend link's token: a new one when there is none or it runs out within 2 days. */
+export async function myInvite(name: string): Promise<{ token: string; until: number }> {
+  const id = uid();
+  if (!id) throw new Error('not signed in');
+  const key = `pw:invite:${id}`;
+  try {
+    const had = JSON.parse(localStorage.getItem(key) ?? 'null');
+    if (had && had.until - Date.now() > 2 * DAY) return had;
+  } catch {}
+  const token = [...crypto.getRandomValues(new Uint8Array(14))].map((x) => TOKEN_ABC[x % 32]).join('');
+  const until = Date.now() + 7 * DAY;
+  await setDoc(doc(fs, 'invites', token), { from: id, name: name.slice(0, 24) || 'Player', until: Timestamp.fromMillis(until) });
+  const inv = { token, until };
+  localStorage.setItem(key, JSON.stringify(inv));
+  return inv;
+}
+
+export type Invite = { from: string; name: string; until: number };
+export async function fetchInvite(token: string): Promise<Invite | null> {
+  const s = await getDoc(doc(fs, 'invites', token));
+  if (!s.exists()) return null;
+  return { from: String(s.get('from')), name: String(s.get('name') ?? 'Player'), until: (s.get('until') as Timestamp).toMillis() };
+}
+
+/** Accepting a friend link: we go on each other's lists. */
+export async function acceptInvite(token: string, inv: Invite, myName: string): Promise<void> {
+  const id = uid();
+  if (!id) throw new Error('not signed in');
+  if (id === inv.from) throw new Error('self');
+  const at = Date.now();
+  const b = writeBatch(fs);
+  b.set(doc(fs, 'profiles', id, 'friends', inv.from), { invite: token, name: inv.name.slice(0, 24), at });
+  b.set(doc(fs, 'profiles', inv.from, 'friends', id), { invite: token, name: myName.slice(0, 24) || 'Player', at });
+  await b.commit();
+}
+
+export type Friend = { name: string; since: number; card: Card | null };
+
+/** My friends and their cards, live. */
+export function watchFriends(cb: (friends: Record<string, Friend>) => void): () => void {
+  const id = uid();
+  if (!id) return () => {};
+  const subs = new Map<string, () => void>();
+  let list: Record<string, { name: string; since: number }> = {};
+  const cards: Record<string, Card | null> = {};
+  const emit = () => cb(Object.fromEntries(Object.entries(list).map(([f, x]) => [f, { ...x, card: cards[f] ?? null }])));
+  const follow = (f: string, tries = 0) => {
+    subs.set(
+      f,
+      onSnapshot(
+        doc(fs, 'profiles', f),
+        (d) => {
+          cards[f] = d.exists() ? (d.data() as Card) : null;
+          emit();
+        },
+        () => {
+          // refused: the friendship is not saved yet, or they removed me. Try again a few times.
+          cards[f] = null;
+          emit();
+          if (tries < 4)
+            setTimeout(() => {
+              if (subs.has(f) && list[f]) follow(f, tries + 1);
+            }, 1500 * (tries + 1));
+        },
+      ),
+    );
+  };
+  const stop = onSnapshot(collection(fs, 'profiles', id, 'friends'), { includeMetadataChanges: true }, (s) => {
+    list = Object.fromEntries(s.docs.map((d) => [d.id, { name: String(d.get('name') ?? 'Player'), since: Number(d.get('at') ?? 0) }]));
+    for (const [f, unsub] of subs)
+      if (!list[f]) {
+        unsub();
+        subs.delete(f);
+        delete cards[f];
+      }
+    // a friendship this device is still saving: its card can only be read once it is saved
+    for (const d of s.docs) if (!subs.has(d.id) && !d.metadata.hasPendingWrites) follow(d.id);
+    emit();
+  });
+  return () => {
+    stop();
+    for (const u of subs.values()) u();
+    subs.clear();
+  };
+}
+
+export async function removeFriend(fid: string): Promise<void> {
+  const id = uid();
+  if (!id) return;
+  const b = writeBatch(fs);
+  b.delete(doc(fs, 'profiles', id, 'friends', fid));
+  b.delete(doc(fs, 'profiles', fid, 'friends', id));
+  await b.commit();
+}
+
 /** Deletes everything stored for this account, then the account itself. */
 export async function deleteAccount(codes: string[]): Promise<void> {
   const u = auth.currentUser;
   if (!u) return;
   for (const c of codes) await leaveCup(c).catch(() => {});
+  const friends = await getDocs(collection(fs, 'profiles', u.uid, 'friends')).catch(() => null);
+  for (const d of friends?.docs ?? []) await removeFriend(d.id).catch(() => {});
+  const invites = await getDocs(query(collection(fs, 'invites'), where('from', '==', u.uid))).catch(() => null);
+  for (const d of invites?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
+  localStorage.removeItem(`pw:invite:${u.uid}`);
+  await deleteDoc(doc(fs, 'profiles', u.uid));
   await deleteDoc(doc(fs, 'users', u.uid));
   try {
     await deleteUser(u);
