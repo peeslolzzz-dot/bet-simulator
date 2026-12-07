@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, Download, History, Layers, Settings as Cog, Timer } from 'lucide-react';
+import { BarChart3, CalendarDays, Download, History, Layers, Settings as Cog, Timer, Trophy } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEAGUE } from './core/leagues';
 import { requestPersistence } from './data/db';
@@ -16,6 +16,9 @@ import { useBalance, useBets, useFixtureLookup, useFixtures, useLedger, useNow }
 import { Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
 import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
+import { FriendsView, useFriendsNav } from './ui/friends/FriendsView';
+import { decodeCup } from './core/cup';
+import { useCups } from './state/cups';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
 import { AdSlot, ADS_ON } from './ui/AdSlot';
@@ -23,8 +26,8 @@ import { AdSlot, ADS_ON } from './ui/AdSlot';
 // Charts are only loaded when the Stats tab is opened.
 const StatsView = lazy(() => import('./ui/stats/StatsView').then((m) => ({ default: m.StatsView })));
 
-type Tab = 'matches' | 'slip' | 'active' | 'history' | 'stats' | 'settings';
-const TABS: Tab[] = ['matches', 'slip', 'active', 'history', 'stats', 'settings'];
+type Tab = 'matches' | 'slip' | 'active' | 'friends' | 'history' | 'stats' | 'settings';
+const TABS: Tab[] = ['matches', 'slip', 'active', 'friends', 'history', 'stats', 'settings'];
 
 function readHash(): Tab {
   const h = location.hash.replace('#', '') as Tab;
@@ -101,6 +104,23 @@ export default function App() {
 
   useEffect(() => {
     requestPersistence();
+  }, []);
+  // a friends-cup link (?cup=…): add the cup or the friend's picks, then show the cup
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get('cup');
+    if (!code) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('cup');
+    history.replaceState(null, '', url.pathname + url.search + '#friends');
+    void decodeCup(code).then((r) => {
+      if (!r) return push(t('cup.badLink'), 'err');
+      useCups.getState().receive(r.cup);
+      useFriendsNav.getState().go(r.cup.id);
+      setTabState('friends');
+      const who = r.cup.players[r.playerId];
+      if (who && r.playerId !== useCups.getState().me.id) push(t('cup.joined', { name: who.name, cup: r.cup.name }));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     upkeep();
@@ -181,6 +201,7 @@ export default function App() {
     { id: 'matches', icon: CalendarDays, label: t('nav.matches') },
     { id: 'slip', icon: Layers, label: t('nav.slip'), count: slipItems.length, mobileOnly: true },
     { id: 'active', icon: Timer, label: t('nav.active'), count: openCount },
+    { id: 'friends', icon: Trophy, label: t('nav.friends') },
     { id: 'history', icon: History, label: t('nav.history') },
     { id: 'stats', icon: BarChart3, label: t('nav.stats') },
     { id: 'settings', icon: Cog, label: t('nav.settings'), short: t('nav.settingsShort') },
@@ -270,6 +291,7 @@ export default function App() {
               </div>
             )}
             {tab === 'active' && <ActiveView bets={bets} lookup={lookup} now={now} />}
+            {tab === 'friends' && <FriendsView fixtures={fixtures} now={now} />}
             {tab === 'history' && <HistoryView bets={bets} now={now} />}
             {tab === 'stats' && (
               <Suspense fallback={<div className="py-20 text-center text-muted">…</div>}>
@@ -295,7 +317,7 @@ export default function App() {
         </div>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
         {nav.map((n) => (
           <button key={n.id} onClick={() => setTab(n.id)} aria-current={tab === n.id ? 'page' : undefined} className={cx('relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium', tab === n.id ? 'text-chalk' : 'text-muted')}>
             <n.icon size={20} />
