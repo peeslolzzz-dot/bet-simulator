@@ -298,6 +298,32 @@ export async function removeFriend(fid: string): Promise<void> {
   await b.commit();
 }
 
+// ---------- my cups on every device ----------
+
+export type MyCup = { id: string; code?: string; cup?: string };
+
+/** A cup on my account's list: a live cup by its code, a link cup whole (as JSON). */
+export async function saveMyCup(c: MyCup): Promise<void> {
+  const id = uid();
+  if (!id) return;
+  await setDoc(doc(fs, 'users', id, 'cups', c.id), { ...(c.code ? { code: c.code } : {}), ...(c.cup ? { cup: c.cup } : {}), at: Date.now() });
+}
+
+export async function deleteMyCup(cupId: string): Promise<void> {
+  const id = uid();
+  if (id) await deleteDoc(doc(fs, 'users', id, 'cups', cupId));
+}
+
+export function watchMyCups(cb: (cups: MyCup[]) => void): () => void {
+  const id = uid();
+  if (!id) return () => {};
+  return onSnapshot(
+    collection(fs, 'users', id, 'cups'),
+    (s) => cb(s.docs.map((d) => ({ id: d.id, code: d.get('code') ?? undefined, cup: d.get('cup') ?? undefined }))),
+    (e) => console.error('my cups', e),
+  );
+}
+
 // ---------- cup invitations (to friends, inside the app) ----------
 
 export type CupInvite = { code: string; from: string; name: string; cup: string; at: number };
@@ -339,6 +365,8 @@ export async function deleteAccount(codes: string[]): Promise<void> {
   for (const d of inbox?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
   localStorage.removeItem(`pw:invite:${u.uid}`);
   await deleteDoc(doc(fs, 'profiles', u.uid));
+  const mine = await getDocs(collection(fs, 'users', u.uid, 'cups')).catch(() => null);
+  for (const d of mine?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
   await deleteDoc(doc(fs, 'users', u.uid));
   try {
     await deleteUser(u);

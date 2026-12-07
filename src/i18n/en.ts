@@ -459,7 +459,7 @@ export const en = {
   'cup.rematch': "Rematch: next round",
   'cup.delete': "Delete cup",
   'cup.deleteTitle': "Delete this cup?",
-  'cup.deleteText': "It is removed from this device only. Your friends keep their copy.",
+  'cup.deleteText': "It is removed from your devices. Your friends keep their copy.",
   'cup.joined': '{name} is in "{cup}"',
   'cup.badLink': "That cup link is broken. Ask for it again.",
   'account.google': "Continue with Google",

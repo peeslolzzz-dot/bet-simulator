@@ -9,6 +9,13 @@ service cloud.firestore {
     // each player's own game (predictions and balance), readable and writable only by them
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+      // the cups I play, so they show on all my devices
+      match /cups/{cupId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['code', 'cup', 'at'])
+          && (!('cup' in request.resource.data) || request.resource.data.cup.size() < 60000);
+      }
     }
 
     // a friends cup: anyone with the code may look at it; only a signed-in player creates one

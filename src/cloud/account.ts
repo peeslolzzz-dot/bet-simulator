@@ -7,6 +7,7 @@ import { balanceOf } from '../core/bankroll';
 import type { Bet, LedgerEntry } from '../core/types';
 import { db } from '../data/db';
 import { useCups } from '../state/cups';
+import type { Cup } from '../core/cup';
 import type { CupInvite, Friend, Who } from './fb';
 
 type FB = typeof import('./fb');
@@ -43,6 +44,7 @@ let fbp: Promise<FB> | null = null;
 let stopGame: (() => void) | null = null;
 let stopFriends: (() => void) | null = null;
 let stopInbox: (() => void) | null = null;
+let stopCups: (() => void) | null = null;
 
 /** Loads Firebase and follows the login state (once). */
 export function cloud(): Promise<FB> {
@@ -55,6 +57,8 @@ export function cloud(): Promise<FB> {
         stopFriends = null;
         stopInbox?.();
         stopInbox = null;
+        stopCups?.();
+        stopCups = null;
         useFriends.setState({ friends: {}, loaded: false, inbox: [] });
         // a new login (or none): nothing is known about the account's game yet
         remote = null;
@@ -75,6 +79,7 @@ export function cloud(): Promise<FB> {
         stopGame = fb.watchGame((remote) => void onRemote(fb, remote));
         stopFriends = fb.watchFriends((friends) => useFriends.setState({ friends, loaded: true }));
         stopInbox = fb.watchInbox((inbox) => useFriends.setState({ inbox }));
+        stopCups = syncCups(fb);
       });
       return fb;
     });
@@ -272,4 +277,70 @@ export async function acceptCupInvite(code: string): Promise<boolean> {
 export async function dismissCupInvite(code: string): Promise<void> {
   const fb = await cloud();
   await fb.dismissInvite(code);
+}
+
+// ---------- my cups on every device ----------
+
+/** The account keeps the list of cups I play: live cups by code, link cups whole. */
+function syncCups(fb: FB): () => void {
+  const stored = (c: Cup) => (c.code ? `code:${c.code}` : JSON.stringify(c));
+  const sent = new Map<string, string>(); // cup id → what the account has
+  let seen = new Set<string>(); // cup ids the account listed
+  let ready = false;
+  const push = () => {
+    if (!ready) return;
+    const { cups } = useCups.getState();
+    for (const c of Object.values(cups)) {
+      const v = stored(c);
+      if (sent.get(c.id) === v) continue;
+      sent.set(c.id, v);
+      void fb.saveMyCup(c.code ? { id: c.id, code: c.code } : { id: c.id, cup: v }).catch((e) => console.error('save cup', e));
+    }
+  };
+  let prevLocal = new Set(Object.keys(useCups.getState().cups));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unsub = useCups.subscribe((s) => {
+    const now = new Set(Object.keys(s.cups));
+    // removed on this device: off the account too (so not on my other devices)
+    for (const id of prevLocal)
+      if (!now.has(id) && sent.has(id)) {
+        sent.delete(id);
+        void fb.deleteMyCup(id).catch(() => {});
+      }
+    prevLocal = now;
+    clearTimeout(timer);
+    timer = setTimeout(push, 800);
+  });
+  const stop = fb.watchMyCups(async (list) => {
+    const ids = new Set(list.map((x) => x.id));
+    const store = useCups.getState();
+    // removed on another device
+    for (const id of seen) if (!ids.has(id) && store.cups[id]) {
+      sent.delete(id);
+      store.remove(id);
+    }
+    seen = ids;
+    for (const x of list) {
+      if (x.code) {
+        sent.set(x.id, `code:${x.code}`);
+        if (!useCups.getState().cups[x.id]) {
+          const cup = await fb.fetchCup(x.code).catch(() => null);
+          if (cup) useCups.getState().add(cup);
+        }
+      } else if (x.cup) {
+        try {
+          const cup = JSON.parse(x.cup) as Cup;
+          sent.set(x.id, x.cup);
+          useCups.getState().receive(cup);
+        } catch {}
+      }
+    }
+    ready = true;
+    push(); // cups only this device had go to the account
+  });
+  return () => {
+    unsub();
+    stop();
+    clearTimeout(timer);
+  };
 }
