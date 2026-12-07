@@ -4,7 +4,7 @@ import { LEAGUE } from '../../core/leagues';
 import { legLabelResult } from '../../core/settle';
 import { betCategory } from '../../core/stats';
 import type { Bet, Fixture, LegResult } from '../../core/types';
-import { legLabel, useI18n } from '../../i18n';
+import { legLabel, selLabel, useI18n } from '../../i18n';
 import { Badge, cx, useToasts } from '../kit';
 import { legColor, shareSlip } from './shareSlip';
 
@@ -80,7 +80,19 @@ export function BetCard({ bet, lookup, now, readOnly }: { bet: Bet; lookup?: Map
             <li key={i} className="flex items-start gap-3 px-4 py-2.5">
               <LegIcon r={l.result} waiting={!l.result && now >= l.kickoff} />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{legLabel(t, l, lang)}</div>
+                {l.sels.length > 1 ? (
+                  // a Bet Builder: every pick on its own line, never cut off
+                  <ul className="flex flex-col gap-0.5 font-medium">
+                    {l.sels.map((x, j) => (
+                      <li key={j} className="flex items-start gap-1.5 break-words">
+                        <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted" />
+                        <span className="min-w-0">{selLabel(t, x.key, l.home, l.away, lang, x.name)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="font-medium break-words">{legLabel(t, l, lang)}</div>
+                )}
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: LEAGUE[l.league].color }} />
                   <span className="truncate">
