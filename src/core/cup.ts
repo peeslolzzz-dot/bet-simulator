@@ -38,6 +38,9 @@ export interface Cup {
   matches: CupMatch[];
   /** Player id → picks. */
   players: Record<string, CupEntry>;
+  /** A live cup (saved online, joined with this code); link cups have none. */
+  code?: string;
+  owner?: string;
 }
 
 export const MAX_CUP_MATCHES = 15;

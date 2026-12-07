@@ -1,4 +1,5 @@
 import { AlertTriangle, Layers, Trash2, X } from 'lucide-react';
+import { pushGame } from '../../cloud/account';
 import { useEffect, useMemo, useState } from 'react';
 import { LEAGUE } from '../../core/leagues';
 import { buildLeg, combine, MAX_ACCA_LEGS, MAX_ACCA_ODDS, MIN_STAKE, parseProb, parseStake, round2 } from '../../core/slipcalc';
@@ -107,6 +108,7 @@ export function SlipView({ lookup, now, balance, onPlaced }: { lookup: Map<strin
         push(drafts.length > 1 ? t('slip.placedN', { n: drafts.length }) : t('slip.placed'));
         slip.clear();
         onPlaced?.();
+        void pushGame(); // logged in: the prediction shows on the other devices too
       }
     } finally {
       setBusy(false);

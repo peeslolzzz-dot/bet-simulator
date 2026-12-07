@@ -11,6 +11,7 @@ import { RESET_DELAY_MS, useSettings, type LimitKey } from '../../state/settings
 import { Button, Card, Chip, Dialog, Field, Input, Toggle, useToasts } from '../kit';
 import { enableNotifications, notifySupported } from '../notify';
 import { FavButton } from '../matches/MatchDetail';
+import { AccountCard } from './AccountCard';
 
 export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<void> }) {
   const { t, f } = useI18n();
@@ -88,6 +89,7 @@ export function SettingsView({ now }: { now: number; onRefresh?: () => Promise<v
       <h1 className="display text-[28px] leading-tight font-semibold sm:text-[32px]">{t('settings.title')}</h1>
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="space-y-4">
+          <AccountCard />
           <Card title={t('app.install')}>
             {installed ? (
               <p className="text-sm text-muted">{t('app.installed')}</p>

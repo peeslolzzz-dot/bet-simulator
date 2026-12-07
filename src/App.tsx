@@ -19,6 +19,7 @@ import { SettingsView } from './ui/settings/SettingsView';
 import { FriendsView, useFriendsNav } from './ui/friends/FriendsView';
 import { decodeCup, matchRef, readShortLink, type Cup } from './core/cup';
 import { useCups } from './state/cups';
+import { pushGame, startAccount } from './cloud/account';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
 import { AdSlot, ADS_ON } from './ui/AdSlot';
@@ -91,6 +92,8 @@ export default function App() {
           }
         }
         await settleOpen(s.mode, n);
+        // logged in: the account keeps the same game on every device
+        void pushGame();
       } catch (e: any) {
         console.error(e);
       } finally {
@@ -104,12 +107,22 @@ export default function App() {
 
   useEffect(() => {
     requestPersistence();
+    startAccount();
   }, []);
   // a friends-cup link (?g=…&m=…, or the older ?cup=…): add the cup or the friend's picks, then
   // show the cup. Short links name the matches by code, so this waits for the match list.
   const cupLink = useRef(new URLSearchParams(location.search));
   useEffect(() => {
     const q = cupLink.current;
+    // a live cup's link (?j=CODE): the join screen
+    const join = q.get('j')?.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (join) {
+      cupLink.current = new URLSearchParams();
+      history.replaceState(null, '', location.pathname + '#friends');
+      useFriendsNav.getState().go(`join:${join}`);
+      setTabState('friends');
+      return;
+    }
     const old = q.get('cup');
     const short = q.has('g') && q.has('m');
     if (!old && !short) return;

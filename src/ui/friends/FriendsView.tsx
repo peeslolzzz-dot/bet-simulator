@@ -1,6 +1,8 @@
-// Friends: small competitions over real matches, played by sharing links (src/core/cup.ts).
+// Friends: small competitions over real matches (src/core/cup.ts). Logged in, a cup is live:
+// saved online and joined with a code, and everyone's picks arrive by themselves. Logged out, it is
+// played by sharing links.
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, Check, Lock, Plus, Share2, Target, Trash2, Trophy, Users, Zap } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Lock, Plus, Radio, Share2, Target, Trash2, Trophy, Users, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { MAX_CUP_MATCHES, shortLink, newCup, outcome, points, sides, standings, suggestMatches, tableText, type Cup, type CupMatch, type CupMode, type Outcome } from '../../core/cup';
@@ -10,6 +12,8 @@ import { db } from '../../data/db';
 import { useLive } from '../../data/liveFeed';
 import { useI18n } from '../../i18n';
 import { useCups } from '../../state/cups';
+import { cloud, logIn, useAccount } from '../../cloud/account';
+import { GoogleButton } from '../GoogleButton';
 import { Button, Dialog, Field, Input, cx, useToasts } from '../kit';
 
 /** Which screen of the tab is showing: the list, a new cup, or one cup (by id). */
@@ -28,6 +32,7 @@ export function FriendsView({ fixtures, now }: { fixtures: Fixture[]; now: numbe
   const at = useFriendsNav((s) => s.at);
   const cups = useCups((s) => s.cups);
   if (at === 'new') return <NewCup fixtures={fixtures} now={now} />;
+  if (at?.startsWith('join:')) return cups[at.slice(5)] ? <CupView cup={cups[at.slice(5)]} now={now} /> : <JoinCup code={at.slice(5)} />;
   if (at && cups[at]) return <CupView cup={cups[at]} now={now} />;
   return <CupList now={now} />;
 }
@@ -38,8 +43,12 @@ function CupList({ now }: { now: number }) {
   const { t } = useI18n();
   const cups = useCups((s) => s.cups);
   const me = useCups((s) => s.me);
+  const uid = useAccount((s) => s.user?.uid);
   const go = useFriendsNav((s) => s.go);
   const list = Object.values(cups).sort((a, b) => lastKick(b) - lastKick(a));
+  const status = useAccount((s) => s.status);
+  const [code, setCode] = useState('');
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -48,6 +57,19 @@ function CupList({ now }: { now: number }) {
           <Plus size={16} /> {t('cup.new')}
         </Button>
       </div>
+      {status === 'out' && <LoginCard text={t('cup.loginText')} />}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (clean.length === 6) go(`join:${clean}`);
+        }}
+      >
+        <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('cup.codePlaceholder')} maxLength={8} autoCapitalize="characters" autoComplete="off" className="num uppercase" />
+        <Button variant="outline" type="submit" disabled={clean.length !== 6}>
+          {t('cup.join')}
+        </Button>
+      </form>
       {list.length === 0 ? (
         <section className="rounded-2xl border border-line bg-panel p-5">
           <div className="mb-1 flex items-center gap-2 text-chalk">
@@ -72,13 +94,16 @@ function CupList({ now }: { now: number }) {
           {list.map((c) => {
             const players = Object.keys(c.players).length;
             const finished = lastKick(c) + 3 * 3600_000 < now;
-            const mine = c.players[me.id];
+            const mine = c.players[c.code ? (uid ?? '') : me.id];
             return (
               <li key={c.id}>
                 <button onClick={() => go(c.id)} className="flex w-full items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-left hover:border-line2">
                   <ModeIcon mode={c.mode} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{c.name}</div>
+                    <div className="flex items-center gap-1.5 truncate font-semibold">
+                      {c.name}
+                      {c.code && <Radio size={13} className="shrink-0 text-win" aria-label={t('cup.live')} />}
+                    </div>
                     <div className="text-xs text-muted">
                       {t(c.mode === 'odds' ? 'cup.modeOdds' : 'cup.modeScore')} · {(players === 1 ? t('cup.player') : t('cup.players', { n: players }))} · {finished ? t('cup.finished') : t('cup.picksOf', { n: Object.keys(mine?.picks ?? {}).length, total: c.matches.length })}
                     </div>
@@ -135,9 +160,28 @@ function NewCup({ fixtures, now }: { fixtures: Fixture[]; now: number }) {
       return n;
     });
   };
-  const create = () => {
+  const status = useAccount((s) => s.status);
+  const push = useToasts((s) => s.push);
+  const [saving, setSaving] = useState(false);
+  const create = async () => {
     if (player.trim() !== me.name) setName(player);
     const cup = newCup(name || t('cup.defaultName'), mode, options.filter((x) => chosen.has(x.id)), Date.now());
+    if (status === 'in') {
+      // a live cup: saved online, friends join with its code
+      setSaving(true);
+      try {
+        const fb = await cloud();
+        const code = await fb.createCup(cup, player.trim() || me.name);
+        add({ ...cup, id: code, code, owner: useAccount.getState().user?.uid });
+        go(code);
+      } catch (e) {
+        console.error(e);
+        push(t('cup.saveFailed'), 'err');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     add(cup);
     go(cup.id);
   };
@@ -194,8 +238,9 @@ function NewCup({ fixtures, now }: { fixtures: Fixture[]; now: number }) {
           })}
         </ul>
       </section>
-      <Button variant="primary" disabled={!chosen.size || !player.trim()} onClick={create}>
-        {t('cup.create')}
+      {status === 'out' && <LoginCard text={t('cup.loginNew')} />}
+      <Button variant="primary" disabled={!chosen.size || !player.trim() || saving} onClick={() => void create()}>
+        {saving ? '…' : status === 'in' ? t('cup.createLive') : t('cup.create')}
       </Button>
     </div>
   );
@@ -245,15 +290,43 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
   const go = useFriendsNav((s) => s.go);
   const { res, fx, live } = useResults(cup, now);
   const table = standings(cup, res);
-  const mine = cup.players[me.id];
-  const unsent = !!mine && Object.keys(mine.picks).length > 0 && mine.at > sent;
+  const account = useAccount((s) => s.user);
+  const online = !!cup.code;
+  // in a live cup I am my account; in a link cup, this device
+  const myId = online ? (account?.uid ?? '') : me.id;
+  const mine = cup.players[myId];
+  const unsent = !online && !!mine && Object.keys(mine.picks).length > 0 && mine.at > sent;
+  const setPlayers = useCups((s) => s.setPlayers);
+  useEffect(() => {
+    if (!cup.code || !account) return;
+    let stop = () => {};
+    let alive = true;
+    void cloud().then((fb) => {
+      if (alive) stop = fb.watchCup(cup.code!, (players) => setPlayers(cup.id, players));
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [cup.code, cup.id, account, setPlayers]);
+  const onPick = (matchId: string, p: string | undefined) => {
+    if (!online) return pick(cup.id, matchId, p);
+    if (!account) return void logIn().catch(() => {});
+    pick(cup.id, matchId, p, account.uid);
+    void cloud()
+      .then((fb) => fb.setPick(cup.code!, matchId, p))
+      .catch((e) => {
+        console.error(e);
+        push(t('cup.pickFailed'), 'err');
+      });
+  };
   const done = cup.matches.filter((m) => res[m.id].state !== 'open').length;
   const over = done === cup.matches.length && table.length > 0;
   const top = table.filter((s) => s.points === table[0]?.points);
   const [ask, setAsk] = useState(false);
   const [nameDraft, setNameDraft] = useState(me.name);
   const [confirmDel, setConfirmDel] = useState(false);
-  const others = Object.entries(cup.players).filter(([id]) => id !== me.id);
+  const others = Object.entries(cup.players).filter(([id]) => id !== myId);
 
   const share = async (text: string) => {
     try {
@@ -278,7 +351,9 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
     const text = has ? t('cup.inviteText', { name: who.name, cup: c.name, url }) : t('cup.inviteEmpty', { cup: c.name, url });
     if (await share(text)) markSent(cup.id);
   };
-  const shareTable = async () => void share(tableText(cup, table, done, link(cup, me.id)));
+  const joinLink = () => `${location.origin}${location.pathname}?j=${cup.code}`;
+  const invite = () => void share(t('cup.joinText', { cup: cup.name, code: cup.code!, url: joinLink() }));
+  const shareTable = async () => void share(tableText(cup, table, done, online ? joinLink() : link(cup, me.id)));
 
   return (
     <div className="flex flex-col gap-4">
@@ -289,7 +364,7 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
           <div className="display text-xl font-semibold">{top.length > 1 ? t('cup.tie', { names: top.map((s) => s.name).join(' & ') }) : t('cup.winner', { name: top[0].name })}</div>
           <div className="text-sm text-muted">
             {t('cup.over', { pts: cup.mode === 'odds' ? table[0].points.toFixed(2) : table[0].points })}
-            {top.some((s) => s.id === me.id) ? ` ${t('cup.youWon')}` : ''}
+            {top.some((s) => s.id === myId) ? ` ${t('cup.youWon')}` : ''}
           </div>
           <div className="mt-2 flex w-full max-w-sm gap-2">
             <Button variant="primary" className="flex-1" onClick={() => go('new', { name: nextRound(cup.name), mode: cup.mode })}>
@@ -306,7 +381,38 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
         <span>{t(cup.mode === 'odds' ? 'cup.modeOddsShort' : 'cup.modeScoreShort')}</span>
       </div>
 
-      <section className={cx('rounded-2xl border p-4', unsent ? 'border-chalk/50 bg-chalk/5' : 'border-line bg-panel', over && 'hidden')}>
+      {online && !over && (
+        <section className="rounded-2xl border border-line bg-panel p-4">
+          <div className="flex items-start gap-3">
+            <Radio size={20} className="mt-0.5 shrink-0 text-win" />
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-semibold">{others.length === 1 ? t('cup.withFriend') : others.length ? t('cup.withFriends', { n: others.length }) : t('cup.inviteTitle')}</div>
+              <div className="text-muted">{t('cup.liveHelp')}</div>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Button variant="primary" className="flex-1" onClick={invite}>
+              <Share2 size={16} /> {t('cup.invite')}
+            </Button>
+            <Button
+              variant="outline"
+              aria-label={t('cup.copyCode')}
+              onClick={() => {
+                void navigator.clipboard?.writeText(cup.code!).catch(() => {});
+                push(t('cup.codeCopied', { code: cup.code! }));
+              }}
+            >
+              <span className="num tracking-wider">{cup.code}</span> <Copy size={14} />
+            </Button>
+          </div>
+          {!account && (
+            <div className="mt-3">
+              <LoginCard text={t('cup.loginToPlay')} />
+            </div>
+          )}
+        </section>
+      )}
+      <section className={cx('rounded-2xl border p-4', unsent ? 'border-chalk/50 bg-chalk/5' : 'border-line bg-panel', (over || online) && 'hidden')}>
         <div className="flex items-start gap-3">
           <Users size={20} className="mt-0.5 shrink-0 text-chalk" />
           <div className="min-w-0 flex-1 text-sm">
@@ -331,11 +437,11 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
           <h2 className="display px-4 pt-4 text-[15px] font-semibold">{t('cup.table', { done, total: cup.matches.length })}</h2>
           <ol className="px-2 py-2">
             {table.map((s, i) => (
-              <li key={s.id} className={cx('flex items-center gap-3 rounded-lg px-2 py-2', s.id === me.id && 'bg-raise/60')}>
+              <li key={s.id} className={cx('flex items-center gap-3 rounded-lg px-2 py-2', s.id === myId && 'bg-raise/60')}>
                 <span className={cx('num w-6 text-center text-sm font-bold', i === 0 && done > 0 ? 'text-chalk' : 'text-faint')}>{i + 1}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {s.name}
-                  {s.id === me.id && <span className="text-faint"> ({t('cup.you')})</span>}
+                  {s.id === myId && <span className="text-faint"> ({t('cup.you')})</span>}
                 </span>
                 <span className="text-xs text-faint">{cup.mode === 'odds' ? t('cup.hitsOdds', { n: s.hits }) : t('cup.hitsScore', { n: s.hits })}</span>
                 <span className="num w-14 text-right font-semibold">{cup.mode === 'odds' ? s.points.toFixed(2) : s.points}</span>
@@ -349,7 +455,7 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
         <h2 className="display px-4 pt-4 text-[15px] font-semibold">{t('cup.yourPicks')}</h2>
         <ul className="divide-y divide-line px-4">
           {cup.matches.map((m) => (
-            <MatchRow key={m.id} cup={cup} m={m} me={me.id} now={now} r={res[m.id]} fx={fx[m.id]} liveScore={live[m.id]?.score} minute={live[m.id]?.minute} onPick={(p) => pick(cup.id, m.id, p)} />
+            <MatchRow key={m.id} cup={cup} m={m} me={myId} now={now} r={res[m.id]} fx={fx[m.id]} liveScore={live[m.id]?.score} minute={live[m.id]?.minute} onPick={(p) => onPick(m.id, p)} />
           ))}
         </ul>
       </section>
@@ -385,6 +491,8 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
             onClick={() => {
               go(null);
               remove(cup.id);
+              // a live cup: my name and picks leave it too
+              if (cup.code && account) void cloud().then((fb) => fb.leaveCup(cup.code!)).catch(() => {});
             }}
           >
             {t('cup.delete')}
@@ -522,3 +630,95 @@ function ScorePick({ home, away, value, disabled, onChange, tone }: { home: stri
   );
 }
 
+
+// ---------- joining a live cup ----------
+
+function JoinCup({ code }: { code: string }) {
+  const { t, f } = useI18n();
+  const push = useToasts((s) => s.push);
+  const go = useFriendsNav((s) => s.go);
+  const add = useCups((s) => s.add);
+  const me = useCups((s) => s.me);
+  const setName = useCups((s) => s.setName);
+  const status = useAccount((s) => s.status);
+  const [cup, setCup] = useState<Cup | null | undefined>(undefined);
+  const [name, setNameDraft] = useState(me.name);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void cloud()
+      .then((fb) => fb.fetchCup(code))
+      .then((c) => alive && setCup(c), () => alive && setCup(null));
+    return () => void (alive = false);
+  }, [code]);
+  useEffect(() => setNameDraft((n) => n || me.name), [me.name]);
+
+  const join = async () => {
+    if (!cup) return;
+    setBusy(true);
+    try {
+      if (name.trim() !== me.name) setName(name);
+      const fb = await cloud();
+      await fb.joinCup(code, name.trim());
+      add(cup);
+      go(code);
+    } catch (e) {
+      console.error(e);
+      push(t('cup.saveFailed'), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <BackBar title={t('cup.joinTitle')} />
+      {cup === undefined && <p className="py-10 text-center text-muted">…</p>}
+      {cup === null && <p className="rounded-2xl border border-line bg-panel p-5 text-sm text-muted">{t('cup.notFound', { code })}</p>}
+      {cup && (
+        <section className="rounded-2xl border border-line bg-panel p-5">
+          <div className="flex items-center gap-3">
+            <ModeIcon mode={cup.mode} />
+            <div className="min-w-0">
+              <div className="display truncate text-lg font-semibold">{cup.name}</div>
+              <div className="text-sm text-muted">{t(cup.mode === 'odds' ? 'cup.modeOddsShort' : 'cup.modeScoreShort')}</div>
+            </div>
+          </div>
+          <ul className="my-4 flex flex-col gap-1 text-sm">
+            {cup.matches.slice(0, 5).map((m) => (
+              <li key={m.id} className="flex justify-between gap-3">
+                <span className="truncate">
+                  {m.h} – {m.a}
+                </span>
+                <span className="num shrink-0 text-muted">{f.dayShort(m.k)}</span>
+              </li>
+            ))}
+            {cup.matches.length > 5 && <li className="text-muted">{t('cup.andMore', { n: cup.matches.length - 5 })}</li>}
+          </ul>
+          {status === 'in' ? (
+            <div className="flex flex-col gap-3">
+              <Field label={t('cup.yourName')} hint={t('cup.yourNameHint')}>
+                <Input value={name} onChange={(e) => setNameDraft(e.target.value)} placeholder="Alex" maxLength={24} />
+              </Field>
+              <Button variant="primary" disabled={!name.trim() || busy} onClick={() => void join()}>
+                {busy ? '…' : t('cup.join')}
+              </Button>
+            </div>
+          ) : (
+            <LoginCard text={t('cup.loginToJoin')} />
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function LoginCard({ text }: { text: string }) {
+  const status = useAccount((s) => s.status);
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-4 sm:flex-row sm:items-center">
+      <p className="min-w-0 flex-1 text-sm text-muted">{text}</p>
+      <GoogleButton disabled={status === 'loading'} onClick={() => void logIn().catch(() => {})} />
+    </div>
+  );
+}

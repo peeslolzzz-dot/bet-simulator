@@ -230,6 +230,8 @@ export async function resetProfile(profile: Profile, now: number) {
     await db.bets.where('profile').equals(profile).delete();
     await db.ledger.where('profile').equals(profile).delete();
     await db.kv.delete(`allowance:last:${profile}`);
+    // other devices on the same account drop their history from before this too
+    await db.kv.put({ k: `reset:${profile}`, v: now });
   });
   await ensureProfile(profile, now);
 }

@@ -2,7 +2,7 @@
 // when this player last sent their picks to the group.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { mergeCup, mergeEntry, randomId, type Cup } from '../core/cup';
+import { mergeCup, mergeEntry, randomId, type Cup, type CupEntry } from '../core/cup';
 
 interface Cups {
   me: { id: string; name: string };
@@ -13,7 +13,10 @@ interface Cups {
   add: (cup: Cup) => void;
   /** A cup from a link: adds the cup or the player in it. */
   receive: (cup: Cup) => void;
-  pick: (cupId: string, matchId: string, pick: string | undefined) => void;
+  /** My pick; in a live cup `as` is my account id. */
+  pick: (cupId: string, matchId: string, pick: string | undefined, as?: string) => void;
+  /** A live cup's players as the database has them. */
+  setPlayers: (cupId: string, players: Record<string, CupEntry>) => void;
   markSent: (cupId: string) => void;
   remove: (cupId: string) => void;
 }
@@ -36,16 +39,21 @@ export const useCups = create<Cups>()(
         const cups = prune(get().cups);
         set({ cups: { ...cups, [cup.id]: mergeCup(cups[cup.id], cup, Date.now()) } });
       },
-      pick: (cupId, matchId, p) => {
+      pick: (cupId, matchId, p, as) => {
         const { me, cups } = get();
         const cup = cups[cupId];
         if (!cup) return;
         const now = Date.now();
-        const old = cup.players[me.id]?.picks ?? {};
+        const id = as ?? me.id;
+        const old = cup.players[id]?.picks ?? {};
         const picks = { ...old };
         if (p === undefined) delete picks[matchId];
         else picks[matchId] = p;
-        set({ cups: { ...cups, [cupId]: mergeEntry(cup, me.id, { name: me.name || 'Me', at: now, picks }, now) } });
+        set({ cups: { ...cups, [cupId]: mergeEntry(cup, id, { name: me.name || 'Me', at: now, picks }, now) } });
+      },
+      setPlayers: (cupId, players) => {
+        const { cups } = get();
+        if (cups[cupId]) set({ cups: { ...cups, [cupId]: { ...cups[cupId], players } } });
       },
       markSent: (cupId) => {
         const { me, cups, sent } = get();

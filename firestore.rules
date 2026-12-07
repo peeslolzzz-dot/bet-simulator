@@ -1,0 +1,50 @@
+rules_version = '2';
+// Pitchwise database rules. Paste into Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function cup(code) { return get(/databases/$(database)/documents/cups/$(code)).data; }
+
+    // each player's own game (predictions and balance), readable and writable only by them
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // a friends cup: anyone with the code may look at it; only a signed-in player creates one
+    match /cups/{code} {
+      allow get: if true;
+      allow create: if signedIn()
+        && code.matches('^[A-Z2-9]{6}$')
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.mode in ['score', 'odds']
+        && request.resource.data.matches is list && request.resource.data.matches.size() <= 15
+        && request.resource.data.kick is map;
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      // the players: each writes only their own name
+      match /players/{uid} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['name', 'at'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 24;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      // one pick per player and match ("<uid>_<match>"), only before that match kicks off
+      // (Google's clock, so nobody can change a pick after seeing the result)
+      match /picks/{id} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'm', 'p'])
+          && request.resource.data.uid == request.auth.uid
+          && id == request.auth.uid + '_' + request.resource.data.m
+          && request.resource.data.p is string && request.resource.data.p.size() <= 5
+          && request.time < cup(code).kick[request.resource.data.m];
+        // deleting your own pick is always allowed (a missing pick scores nothing): needed to
+        // delete an account
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
+    }
+  }
+}
