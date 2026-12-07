@@ -1,0 +1,77 @@
+name: Firebase setup
+# Publishes firestore.rules and checks the Firebase project (database, login domain, Google login)
+# whenever the rules change. Needs the secret FIREBASE_SA (a service account key with the
+# "Firebase Admin" role); without it this does nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [firestore.rules, .github/workflows/firebase.yml]
+permissions:
+  contents: read
+env:
+  PROJECT: pitch-87f7c
+  SA: ${{ secrets.FIREBASE_SA }}
+jobs:
+  firebase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No key yet
+        if: env.SA == ''
+        run: echo "::notice::FIREBASE_SA is not set, nothing to do."
+      - id: auth
+        if: env.SA != ''
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SA }}
+          token_format: access_token
+      - name: Database
+        if: env.SA != ''
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
+          code=$(curl -s -o db.json -w '%{http_code}' "${H[@]}" "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)")
+          if [ "$code" = 404 ]; then
+            echo "Creating the database (eur3)"
+            curl -sS --fail-with-body "${H[@]}" -X POST "https://firestore.googleapis.com/v1/projects/$PROJECT/databases?databaseId=(default)" \
+              -d '{"locationId":"eur3","type":"FIRESTORE_NATIVE"}'
+            sleep 60
+          else
+            echo "Database: HTTP $code"; jq -c '{name, locationId, type}' db.json || cat db.json
+          fi
+      - name: Rules
+        if: env.SA != ''
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
+          R=https://firebaserules.googleapis.com/v1/projects/$PROJECT
+          name=$(jq -n --rawfile c firestore.rules '{source:{files:[{name:"firestore.rules",content:$c}]}}' \
+            | curl -sS --fail-with-body "${H[@]}" -X POST "$R/rulesets" -d @- | jq -r .name)
+          echo "Ruleset $name"
+          rel="projects/$PROJECT/releases/cloud.firestore"
+          if ! curl -sS --fail-with-body "${H[@]}" -X PATCH "$R/releases/cloud.firestore" \
+              -d "{\"release\":{\"name\":\"$rel\",\"rulesetName\":\"$name\"}}"; then
+            curl -sS --fail-with-body "${H[@]}" -X POST "$R/releases" -d "{\"name\":\"$rel\",\"rulesetName\":\"$name\"}"
+          fi
+          echo; echo "Rules published"
+      - name: Login settings
+        if: env.SA != ''
+        continue-on-error: true
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "x-goog-user-project: $PROJECT")
+          I=https://identitytoolkit.googleapis.com/admin/v2/projects/$PROJECT
+          curl -sS --fail-with-body "${H[@]}" "$I/config" > config.json
+          domains=$(jq -c '.authorizedDomains // []' config.json); echo "Authorized domains: $domains"
+          for d in playpitchwise.com www.playpitchwise.com; do
+            if ! jq -e --arg d "$d" 'index($d)' <<<"$domains" >/dev/null; then domains=$(jq -c --arg d "$d" '. + [$d]' <<<"$domains"); add=1; fi
+          done
+          if [ -n "$add" ]; then
+            curl -sS --fail-with-body "${H[@]}" -X PATCH "$I/config?updateMask=authorizedDomains" -d "{\"authorizedDomains\":$domains}" | jq -c .authorizedDomains
+          fi
+          echo "Google login:"
+          curl -sS "${H[@]}" "$I/defaultSupportedIdpConfigs/google.com" | jq -c '{enabled, error: .error.message}'
