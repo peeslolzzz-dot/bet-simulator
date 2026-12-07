@@ -7,7 +7,7 @@ import { quickResults } from './data/quickResults';
 import { LIVE_POLL_MS, liveCandidates, pollLive, useLive } from './data/liveFeed';
 import { withLive } from './core/inplay';
 import { accrueAllowance, ensureProfile, liveFetchResults, liveRefresh, resetProfile, settleOpen, settledListeners, tickMinutes } from './data/sync';
-import { notifySettled, useNotifications } from './ui/notify';
+import { notify, notifySettled, useNotifications } from './ui/notify';
 import { useI18n } from './i18n';
 import { nowFor, RESET_DELAY_MS, useSettings } from './state/settings';
 import { useSlip } from './state/slip';
@@ -19,7 +19,7 @@ import { SettingsView } from './ui/settings/SettingsView';
 import { FriendsView, useFriendsNav } from './ui/friends/FriendsView';
 import { decodeCup, matchRef, readShortLink, type Cup } from './core/cup';
 import { useCups } from './state/cups';
-import { pushGame, startAccount } from './cloud/account';
+import { pushGame, startAccount, useFriends } from './cloud/account';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
 import { AdSlot, ADS_ON } from './ui/AdSlot';
@@ -234,11 +234,21 @@ export default function App() {
     if (r?.kind === 'error') push(t(`err.${r.error}` as any), 'err');
   };
 
+  // invitations to friends' cups: a badge on the Friends tab, and a notification for new ones
+  const inbox = useFriends((x) => x.inbox);
+  const told = useRef(new Set<string>());
+  useEffect(() => {
+    for (const i of inbox) {
+      if (told.current.has(i.code)) continue;
+      told.current.add(i.code);
+      if (Date.now() - i.at < 10 * 60_000) void notify(t('nav.friends'), t('inv.notify', { name: i.name, cup: i.cup }), `inv:${i.code}`);
+    }
+  }, [inbox, t]);
   const nav: { id: Tab; icon: typeof Layers; label: string; short?: string; count?: number; mobileOnly?: boolean }[] = [
     { id: 'matches', icon: CalendarDays, label: t('nav.matches') },
     { id: 'slip', icon: Layers, label: t('nav.slip'), count: slipItems.length, mobileOnly: true },
     { id: 'active', icon: Timer, label: t('nav.active'), count: openCount },
-    { id: 'friends', icon: Trophy, label: t('nav.friends') },
+    { id: 'friends', icon: Trophy, label: t('nav.friends'), count: inbox.length },
     { id: 'history', icon: History, label: t('nav.history') },
     { id: 'stats', icon: BarChart3, label: t('nav.stats') },
     { id: 'settings', icon: Cog, label: t('nav.settings'), short: t('nav.settingsShort') },

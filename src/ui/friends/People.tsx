@@ -1,8 +1,9 @@
 // Friends (people, not cups): a friend link, accepting one, the friends leaderboard and a friend's
 // card with their balance, profit/loss and latest predictions (src/core/friends.ts).
-import { Copy, Crown, Share2, UserMinus, UserPlus } from 'lucide-react';
+import { Check, Copy, Crown, Mail, Share2, UserMinus, UserPlus, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { acceptFriend, cloud, friendLink, myName, removeFriend, useAccount, useFriends } from '../../cloud/account';
+import { acceptCupInvite, acceptFriend, cloud, dismissCupInvite, friendLink, inviteToCup, myName, removeFriend, useAccount, useFriends } from '../../cloud/account';
+import type { Cup } from '../../core/cup';
 import type { Invite } from '../../cloud/fb';
 import { cardBet, makeCard, periodPl, ranking, roiOf, winRateOf, type Card, type Period } from '../../core/friends';
 import { useI18n } from '../../i18n';
@@ -386,5 +387,111 @@ export function AcceptFriend({ token }: { token: string }) {
         </section>
       )}
     </div>
+  );
+}
+
+// ---------- inviting friends to a live cup, inside the app ----------
+
+/** In a live cup: my friends, each with an Invite button (no link to send). */
+export function InviteFriends({ cup }: { cup: Cup }) {
+  const { t } = useI18n();
+  const push = useToasts((s) => s.push);
+  const friends = useFriends((s) => s.friends);
+  const key = `pw:cupInvited:${cup.code}`;
+  const [invited, setInvited] = useState<string[]>(() => JSON.parse(localStorage.getItem(key) ?? '[]'));
+  const [busy, setBusy] = useState<string | null>(null);
+  const list = Object.entries(friends)
+    .map(([id, x]) => ({ id, name: x.card?.name ?? x.name, card: x.card }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!cup.code || list.length === 0) return null;
+  const open = list.filter((x) => !cup.players[x.id] && !invited.includes(x.id));
+  const send = async (ids: string[]) => {
+    setBusy(ids.length > 1 ? '*' : ids[0]);
+    try {
+      await inviteToCup(cup.code!, cup.name, ids);
+      const next = [...new Set([...invited, ...ids])];
+      setInvited(next);
+      localStorage.setItem(key, JSON.stringify(next));
+      push(ids.length === 1 ? t('inv.sentOne', { name: list.find((x) => x.id === ids[0])?.name ?? '' }) : t('inv.sentMany', { n: ids.length }));
+    } catch (e) {
+      console.error(e);
+      push(t('cup.saveFailed'), 'err');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="text-sm font-semibold">{t('inv.title')}</div>
+        {open.length > 1 && (
+          <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void send(open.map((x) => x.id))}>
+            <Mail size={14} /> {t('inv.all')}
+          </Button>
+        )}
+      </div>
+      <ul className="flex flex-col gap-1">
+        {list.map((x) => {
+          const joined = !!cup.players[x.id];
+          const sent = invited.includes(x.id);
+          return (
+            <li key={x.id} className="flex items-center gap-3 py-1">
+              <Avatar card={x.card} name={x.name} size={30} />
+              <span className="min-w-0 flex-1 truncate text-sm">{x.name}</span>
+              {joined ? (
+                <span className="flex items-center gap-1 text-xs font-semibold text-win">
+                  <Check size={14} /> {t('inv.joined')}
+                </span>
+              ) : (
+                <Button size="sm" variant={sent ? 'ghost' : 'primary'} disabled={busy !== null} onClick={() => void send([x.id])}>
+                  {busy === x.id ? '…' : sent ? t('inv.again') : t('inv.invite')}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Cups friends invited me to, at the top of the Friends tab. */
+export function CupInvites() {
+  const { t } = useI18n();
+  const push = useToasts((s) => s.push);
+  const go = useFriendsNav((s) => s.go);
+  const inbox = useFriends((s) => s.inbox);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (inbox.length === 0) return null;
+  const join = async (code: string) => {
+    setBusy(code);
+    try {
+      if (await acceptCupInvite(code)) go(code);
+      else push(t('inv.gone'), 'err');
+    } catch (e) {
+      console.error(e);
+      push(t('cup.saveFailed'), 'err');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="flex flex-col gap-2">
+      {inbox.map((i) => (
+        <div key={i.code} className="pop flex items-center gap-3 rounded-2xl border border-chalk/50 bg-chalk/5 p-3">
+          <Mail size={20} className="shrink-0 text-chalk" />
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-semibold">{t('inv.from', { name: i.name })}</div>
+            <div className="truncate text-muted">{i.cup}</div>
+          </div>
+          <Button size="sm" variant="primary" disabled={busy !== null} onClick={() => void join(i.code)}>
+            {busy === i.code ? '…' : t('cup.join')}
+          </Button>
+          <button aria-label={t('common.close')} className="flex h-8 w-8 items-center justify-center rounded-lg text-faint hover:bg-raise hover:text-ink" onClick={() => void dismissCupInvite(i.code).catch(() => {})}>
+            <X size={16} />
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }

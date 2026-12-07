@@ -15,7 +15,7 @@ import { useCups } from '../../state/cups';
 import { cloud, logIn, useAccount } from '../../cloud/account';
 import { GoogleButton } from '../GoogleButton';
 import { Button, Dialog, Field, Input, cx, useToasts } from '../kit';
-import { AcceptFriend, FriendsPanel, FriendView } from './People';
+import { AcceptFriend, CupInvites, FriendsPanel, FriendView, InviteFriends } from './People';
 
 /** Which screen of the tab is showing: the list, a new cup, or one cup (by id). */
 export const useFriendsNav = create<{ at: string | null; draft?: { name: string; mode: CupMode }; go: (at: string | null, draft?: { name: string; mode: CupMode }) => void }>((set) => ({
@@ -54,6 +54,7 @@ function CupList({ now }: { now: number }) {
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return (
     <div className="flex flex-col gap-6">
+      <CupInvites />
       <FriendsPanel now={now} />
       <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -411,6 +412,7 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
               <span className="num tracking-wider">{cup.code}</span> <Copy size={14} />
             </Button>
           </div>
+          {account && <InviteFriends cup={cup} />}
           {!account && (
             <div className="mt-3">
               <LoginCard text={t('cup.loginToPlay')} />

@@ -532,6 +532,16 @@ export const en = {
   'fr.cups': "Cups",
   'fr.friendsN': "{n} friends",
   'fr.friend1': "1 friend",
+  'inv.title': "Your friends",
+  'inv.invite': "Invite",
+  'inv.again': "Invited ✓",
+  'inv.all': "Invite all",
+  'inv.joined': "Playing",
+  'inv.sentOne': "Invitation sent to {name}",
+  'inv.sentMany': "Invitations sent to {n} friends",
+  'inv.from': "{name} invited you to a cup",
+  'inv.gone': "That cup no longer exists.",
+  'inv.notify': "{name} invited you to \"{cup}\"",
 } as const;
 
 export type Dict = Record<keyof typeof en, string>;

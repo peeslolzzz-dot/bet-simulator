@@ -298,6 +298,34 @@ export async function removeFriend(fid: string): Promise<void> {
   await b.commit();
 }
 
+// ---------- cup invitations (to friends, inside the app) ----------
+
+export type CupInvite = { code: string; from: string; name: string; cup: string; at: number };
+
+/** Invites friends to a live cup: it shows up in their app. */
+export async function inviteToCup(code: string, cup: string, friends: string[], myName: string): Promise<void> {
+  const id = uid();
+  if (!id) throw new Error('not signed in');
+  const b = writeBatch(fs);
+  for (const f of friends) b.set(doc(fs, 'profiles', f, 'inbox', code), { from: id, name: myName.slice(0, 24) || 'Player', cup: cup.slice(0, 40), at: Date.now() });
+  await b.commit();
+}
+
+export function watchInbox(cb: (invites: CupInvite[]) => void): () => void {
+  const id = uid();
+  if (!id) return () => {};
+  return onSnapshot(
+    collection(fs, 'profiles', id, 'inbox'),
+    (s) => cb(s.docs.map((d) => ({ code: d.id, from: String(d.get('from')), name: String(d.get('name') ?? 'Player'), cup: String(d.get('cup') ?? ''), at: Number(d.get('at') ?? 0) })).sort((a, b) => b.at - a.at)),
+    () => cb([]),
+  );
+}
+
+export async function dismissInvite(code: string): Promise<void> {
+  const id = uid();
+  if (id) await deleteDoc(doc(fs, 'profiles', id, 'inbox', code));
+}
+
 /** Deletes everything stored for this account, then the account itself. */
 export async function deleteAccount(codes: string[]): Promise<void> {
   const u = auth.currentUser;
@@ -307,6 +335,8 @@ export async function deleteAccount(codes: string[]): Promise<void> {
   for (const d of friends?.docs ?? []) await removeFriend(d.id).catch(() => {});
   const invites = await getDocs(query(collection(fs, 'invites'), where('from', '==', u.uid))).catch(() => null);
   for (const d of invites?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
+  const inbox = await getDocs(collection(fs, 'profiles', u.uid, 'inbox')).catch(() => null);
+  for (const d of inbox?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
   localStorage.removeItem(`pw:invite:${u.uid}`);
   await deleteDoc(doc(fs, 'profiles', u.uid));
   await deleteDoc(doc(fs, 'users', u.uid));

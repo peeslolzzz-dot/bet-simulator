@@ -72,6 +72,18 @@ service cloud.firestore {
             || (request.auth.uid == fid && invite(request.resource.data.invite).from == uid));
         allow delete: if signedIn() && (request.auth.uid == uid || request.auth.uid == fid);
       }
+
+      // invitations to live cups: only a friend may send one, to a cup that exists
+      match /inbox/{code} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(['from', 'name', 'cup', 'at'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.name is string && request.resource.data.name.size() <= 24
+          && request.resource.data.cup is string && request.resource.data.cup.size() <= 40
+          && exists(/databases/$(database)/documents/profiles/$(uid)/friends/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/cups/$(code));
+      }
     }
 
     // a friend link: anyone with it may see whose it is; it lasts a week

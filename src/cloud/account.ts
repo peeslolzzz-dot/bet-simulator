@@ -6,7 +6,7 @@ import { emptyGame, gameKey, mergeGame, type Game } from '../core/merge';
 import type { Bet, LedgerEntry } from '../core/types';
 import { db } from '../data/db';
 import { useCups } from '../state/cups';
-import type { Friend, Who } from './fb';
+import type { CupInvite, Friend, Who } from './fb';
 
 type FB = typeof import('./fb');
 
@@ -23,11 +23,12 @@ export const useAccount = create<Account>(() => ({ status: localStorage.getItem(
 
 
 /** My friends and their cards (while logged in). */
-export const useFriends = create<{ friends: Record<string, Friend>; loaded: boolean }>(() => ({ friends: {}, loaded: false }));
+export const useFriends = create<{ friends: Record<string, Friend>; loaded: boolean; inbox: CupInvite[] }>(() => ({ friends: {}, loaded: false, inbox: [] }));
 
 let fbp: Promise<FB> | null = null;
 let stopGame: (() => void) | null = null;
 let stopFriends: (() => void) | null = null;
+let stopInbox: (() => void) | null = null;
 
 /** Loads Firebase and follows the login state (once). */
 export function cloud(): Promise<FB> {
@@ -38,7 +39,9 @@ export function cloud(): Promise<FB> {
         stopGame = null;
         stopFriends?.();
         stopFriends = null;
-        useFriends.setState({ friends: {}, loaded: false });
+        stopInbox?.();
+        stopInbox = null;
+        useFriends.setState({ friends: {}, loaded: false, inbox: [] });
         if (!u) {
           localStorage.removeItem(FLAG);
           useAccount.setState({ status: 'out', user: null, syncedAt: null });
@@ -51,6 +54,7 @@ export function cloud(): Promise<FB> {
         if (!cups.me.name && u.name) cups.setName(u.name.split(' ')[0]);
         stopGame = fb.watchGame((remote) => void onRemote(fb, remote));
         stopFriends = fb.watchFriends((friends) => useFriends.setState({ friends, loaded: true }));
+        stopInbox = fb.watchInbox((inbox) => useFriends.setState({ inbox }));
       });
       return fb;
     });
@@ -192,4 +196,28 @@ export async function acceptFriend(token: string, inv: import('./fb').Invite): P
 export async function removeFriend(fid: string): Promise<void> {
   const fb = await cloud();
   await fb.removeFriend(fid);
+}
+
+export async function inviteToCup(code: string, cup: string, friends: string[]): Promise<void> {
+  const fb = await cloud();
+  await fb.inviteToCup(code, cup, friends, myName());
+}
+
+/** Joining a cup a friend invited me to: one tap, no link. */
+export async function acceptCupInvite(code: string): Promise<boolean> {
+  const fb = await cloud();
+  const cup = await fb.fetchCup(code);
+  if (!cup) {
+    await fb.dismissInvite(code).catch(() => {});
+    return false;
+  }
+  await fb.joinCup(code, myName());
+  useCups.getState().add(cup);
+  await fb.dismissInvite(code).catch(() => {});
+  return true;
+}
+
+export async function dismissCupInvite(code: string): Promise<void> {
+  const fb = await cloud();
+  await fb.dismissInvite(code);
 }
