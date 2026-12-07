@@ -1,0 +1,39 @@
+name: Inspect stored games
+# Prints a summary of each stored game (money totals only, nothing personal) to find sync problems.
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  SA: ${{ secrets.FIREBASE_SA || secrets.FIRENAME_SA || secrets.FIRENAME__SA }}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summaries
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          T=$(gcloud auth print-access-token); rm -f "$RUNNER_TEMP/sa.json"
+          curl -sS -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/pitch-87f7c/databases/(default)/documents/users?pageSize=50" > users.json
+          cat > s.py <<'PY'
+          import json, base64, gzip, hashlib, datetime
+          d = json.load(open('users.json'))
+          f = lambda t: datetime.datetime.utcfromtimestamp(t/1000).strftime('%Y-%m-%d %H:%M:%S')
+          for doc in d.get('documents', []):
+              who = hashlib.sha1(doc['name'].encode()).hexdigest()[:6]
+              g = json.loads(gzip.decompress(base64.b64decode(doc['fields']['game']['bytesValue'])))
+              print('=== game', who, 'saved', doc['fields'].get('at', {}).get('timestampValue'))
+              print('resetAt', {k: f(v) for k, v in g.get('resetAt', {}).items()}, 'allowance', g.get('allowance'))
+              for p in sorted({e['profile'] for e in g['ledger']} | {b['profile'] for b in g['bets']}):
+                  L = [e for e in g['ledger'] if e['profile'] == p]
+                  B = [b for b in g['bets'] if b['profile'] == p]
+                  by = {}
+                  for e in L: by.setdefault(e['type'], [0, 0]); by[e['type']][0] += 1; by[e['type']][1] += e['amount']
+                  print(' profile', p, 'balance', round(sum(e['amount'] for e in L), 2), {k: (n, round(a, 2)) for k, (n, a) in by.items()})
+                  print('  starts', [f(e['ts']) for e in L if e['type'] == 'start'], 'first ledger', f(min(e['ts'] for e in L)) if L else None)
+                  print('  bets', len(B), 'open', sum(b['status'] == 'open' for b in B), 'staked', sum(b['stake'] for b in B), 'returned', round(sum(b.get('ret') or 0 for b in B), 2), 'first bet', f(min(b['placedAt'] for b in B)) if B else None)
+                  ids = {b['id'] for b in B}
+                  st = [e for e in L if e['type'] == 'stake']
+                  print('  stakes without bet', sum(e.get('betId') not in ids for e in st), 'bets without stake', len(ids - {e.get('betId') for e in st}))
+          PY
+          python3 s.py
