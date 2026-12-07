@@ -1,6 +1,7 @@
 // What goes into the automatic short videos (see scripts/videos.ts): the next matches with the
 // model's chances, and how the model's favourites did last week. Pure functions of the published
 // fixtures, so the videos always show the same numbers as the app.
+import { isBigMatch, PRIORITY } from '../core/big';
 import { LEAGUES } from '../core/leagues';
 import type { Fixture, LeagueCode } from '../core/types';
 
@@ -28,21 +29,6 @@ export interface ResultCard extends MatchCard {
 
 const H = 3600_000;
 const SIDES: Side[] = ['H', 'D', 'A'];
-const PRIORITY: LeagueCode[] = ['UCL', 'EPL', 'INTL', 'LALIGA', 'SERIEA', 'BUNDES', 'LIGUE1', 'UEL', 'UECL'];
-/** Outside the Champions League and the Premier League, only matches with one of these clubs. */
-const BIG_CLUB =
-  /real madrid|barcelona|atl[eé]tico|bayern|dortmund|leverkusen|\binter\b|milan|juventus|napoli|\broma\b|lazio|atalanta|paris|\bpsg\b|marseille|monaco|manchester|liverpool|arsenal|chelsea|tottenham|newcastle|aston villa|ajax|porto|benfica|sporting|celtic|rangers|galatasaray|fenerbah|feyenoord/i;
-/** National teams worth a video. */
-const BIG_NATION = /^(england|france|spain|germany|italy|portugal|netherlands|belgium|norway|croatia|brazil|argentina|denmark|sweden|scotland|turkey|türkiye)$/i;
-
-/** A match worth a video: every Champions League and Premier League match, and big clubs elsewhere. */
-export function isBigMatch(f: Fixture): boolean {
-  if (f.league === 'UCL' || f.league === 'EPL') return true;
-  if (!PRIORITY.includes(f.league)) return false;
-  if (f.league === 'INTL') return BIG_NATION.test(f.home.name) && BIG_NATION.test(f.away.name);
-  return BIG_CLUB.test(f.home.name) || BIG_CLUB.test(f.away.name);
-}
-
 function card(f: Fixture): MatchCard | null {
   const sel = (s: Side) => f.selections.find((x) => x.key === `1X2:${s}`);
   const [h, d, a] = SIDES.map(sel);

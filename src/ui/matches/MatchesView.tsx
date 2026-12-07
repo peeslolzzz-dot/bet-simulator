@@ -8,6 +8,7 @@ import { useSettings } from '../../state/settings';
 import { useSlip } from '../../state/slip';
 import { Chip, Empty, Segmented, cx } from '../kit';
 import { AdSlot, ADS_ON } from '../AdSlot';
+import { DailyChallenge } from './DailyChallenge';
 import { MatchDetail } from './MatchDetail';
 import { OddsButton } from './OddsButton';
 
@@ -96,6 +97,7 @@ export function MatchesView({
         )}
       </div>
       {status && <p className="text-sm text-warn">{status}</p>}
+      <DailyChallenge now={now} />
 
       <div className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:flex-wrap sm:px-0">
         <Chip active={league === 'all'} onClick={() => setLeague('all')}>

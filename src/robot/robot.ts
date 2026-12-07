@@ -23,6 +23,7 @@ import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMa
 import { findBbcEvent } from './bbc';
 import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
 import { expectedGoals, fitRatings } from './ratings';
+import { challengeDay, pickChallenge, type Challenges } from '../core/challenge';
 import { nationKey, nationRows, NATIONS_URL, parseNations, tameNations, type NationResult } from './nations';
 
 export const DATA_VERSION = 2;
@@ -77,6 +78,8 @@ export interface RobotState {
   open?: OpenState;
   /** National-team results for the international ratings (src/robot/nations.ts). */
   nations?: { at: number; res: NationResult[] };
+  /** The daily challenge's matches, chosen once a day. */
+  challenges?: Challenges;
 }
 
 export interface LsQueued {
@@ -141,6 +144,8 @@ export interface LiveData {
   status: RobotStatus;
   /** Current league tables from the free results data. */
   tables?: Partial<Record<LeagueCode, TableRow[]>>;
+  /** The daily challenge's matches of the last two weeks (src/core/challenge.ts). */
+  challenges?: Challenges;
 }
 
 export interface ApiResponse {
@@ -1147,6 +1152,22 @@ export async function runRobot(opts: {
   // 6. Anything that has kicked off is closed for predictions
   for (const f of fixtures.values()) if (f.status === 'scheduled' && f.kickoff <= now) fixtures.set(f.id, { ...f, status: 'live', updatedAt: now });
 
+  // 7. The daily challenge: chosen once a day, then fixed so everyone gets the same five
+  st.challenges = { ...(st.challenges ?? {}) };
+  const cday = challengeDay(now);
+  if (!st.challenges[cday]) {
+    const ids = pickChallenge([...fixtures.values()], now);
+    if (ids) {
+      st.challenges[cday] = ids;
+      log(`Daily challenge ${cday}: ${ids.map((id) => fixtures.get(id)!.home.name).join(', ')}`);
+    }
+  }
+  const challenges: Challenges = {};
+  for (const [d, ids] of Object.entries(st.challenges)) {
+    if (Date.parse(d) < now - 30 * D) delete st.challenges[d];
+    else if (Date.parse(d) > now - 14 * D) challenges[d] = ids;
+  }
+
   status.feedOk = espnOk > 0;
   status.sources = [...sources];
   if (espnOk === 0 && espnFail > 0) {
@@ -1161,6 +1182,7 @@ export async function runRobot(opts: {
     fixtures: [...fixtures.values()].sort((a, b) => a.kickoff - b.kickoff),
     status,
     ...(Object.keys(tables).length ? { tables } : {}),
+    ...(Object.keys(challenges).length ? { challenges } : {}),
   };
   return { data, state: st };
 }
