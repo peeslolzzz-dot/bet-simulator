@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Check, Lock, Plus, Share2, Target, Trash2, Trophy, Users, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import { encodeCup, MAX_CUP_MATCHES, newCup, outcome, points, sides, standings, suggestMatches, tableText, type Cup, type CupMatch, type CupMode, type Outcome } from '../../core/cup';
+import { MAX_CUP_MATCHES, shortLink, newCup, outcome, points, sides, standings, suggestMatches, tableText, type Cup, type CupMatch, type CupMode, type Outcome } from '../../core/cup';
 import { LEAGUE } from '../../core/leagues';
 import type { Fixture } from '../../core/types';
 import { db } from '../../data/db';
@@ -13,7 +13,16 @@ import { useCups } from '../../state/cups';
 import { Button, Dialog, Field, Input, cx, useToasts } from '../kit';
 
 /** Which screen of the tab is showing: the list, a new cup, or one cup (by id). */
-export const useFriendsNav = create<{ at: string | null; go: (at: string | null) => void }>((set) => ({ at: null, go: (at) => set({ at }) }));
+export const useFriendsNav = create<{ at: string | null; draft?: { name: string; mode: CupMode }; go: (at: string | null, draft?: { name: string; mode: CupMode }) => void }>((set) => ({
+  at: null,
+  go: (at, draft) => set({ at, draft }),
+}));
+
+/** "Office cup" → "Office cup #2", "Office cup #2" → "Office cup #3". */
+export const nextRound = (name: string) => {
+  const m = name.match(/^(.*?)\s*#(\d+)$/);
+  return m ? `${m[1]} #${Number(m[2]) + 1}` : `${name} #2`;
+};
 
 export function FriendsView({ fixtures, now }: { fixtures: Fixture[]; now: number }) {
   const at = useFriendsNav((s) => s.at);
@@ -103,8 +112,9 @@ function NewCup({ fixtures, now }: { fixtures: Fixture[]; now: number }) {
   const me = useCups((s) => s.me);
   const setName = useCups((s) => s.setName);
   const add = useCups((s) => s.add);
-  const [mode, setMode] = useState<CupMode>('score');
-  const [name, setCupName] = useState('');
+  const draft = useFriendsNav((s) => s.draft);
+  const [mode, setMode] = useState<CupMode>(draft?.mode ?? 'score');
+  const [name, setCupName] = useState(draft?.name ?? '');
   const [player, setPlayer] = useState(me.name);
   const options = useMemo(() => fixtures.filter((x) => x.status === 'scheduled' && x.kickoff > now + 15 * 60_000 && x.kickoff < now + 8 * 86_400_000 && sides(x)).sort((a, b) => a.kickoff - b.kickoff), [fixtures, now]);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(suggestMatches(fixtures, now).map((x) => x.id)));
@@ -238,6 +248,8 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
   const mine = cup.players[me.id];
   const unsent = !!mine && Object.keys(mine.picks).length > 0 && mine.at > sent;
   const done = cup.matches.filter((m) => res[m.id].state !== 'open').length;
+  const over = done === cup.matches.length && table.length > 0;
+  const top = table.filter((s) => s.points === table[0]?.points);
   const [ask, setAsk] = useState(false);
   const [nameDraft, setNameDraft] = useState(me.name);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -256,35 +268,45 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
     push(t('cup.copied'));
     return true;
   };
-  const link = async (c: Cup = cup) => `${location.origin}${location.pathname}?cup=${await encodeCup(c, me.id)}#friends`;
-  // made ahead: a phone only lets a tap open the share sheet straight away
-  const [ready, setReady] = useState<{ cup: Cup; url: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    void link().then((url) => live && setReady({ cup, url }));
-    return () => void (live = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cup, me.id]);
+  const link = (c: Cup, id: string) => `${location.origin}${location.pathname}?${shortLink(c, id)}`;
   const sendPicks = async () => {
     const { me: who, cups } = useCups.getState();
     if (!who.name) return setAsk(true);
     const c = cups[cup.id] ?? cup;
-    const url = ready?.cup === c ? ready.url : await link(c);
+    const url = link(c, who.id);
     const has = Object.keys(c.players[who.id]?.picks ?? {}).length > 0;
     const text = has ? t('cup.inviteText', { name: who.name, cup: c.name, url }) : t('cup.inviteEmpty', { cup: c.name, url });
     if (await share(text)) markSent(cup.id);
   };
-  const shareTable = async () => void share(tableText(cup, table, done, ready?.cup === cup ? ready.url : await link()));
+  const shareTable = async () => void share(tableText(cup, table, done, link(cup, me.id)));
 
   return (
     <div className="flex flex-col gap-4">
       <BackBar title={cup.name} />
+      {over && (
+        <section className="pop flex flex-col items-center gap-2 rounded-2xl border border-chalk/50 bg-gradient-to-b from-chalk/15 to-panel px-4 py-6 text-center">
+          <Trophy size={36} className="text-chalk" />
+          <div className="display text-xl font-semibold">{top.length > 1 ? t('cup.tie', { names: top.map((s) => s.name).join(' & ') }) : t('cup.winner', { name: top[0].name })}</div>
+          <div className="text-sm text-muted">
+            {t('cup.over', { pts: cup.mode === 'odds' ? table[0].points.toFixed(2) : table[0].points })}
+            {top.some((s) => s.id === me.id) ? ` ${t('cup.youWon')}` : ''}
+          </div>
+          <div className="mt-2 flex w-full max-w-sm gap-2">
+            <Button variant="primary" className="flex-1" onClick={() => go('new', { name: nextRound(cup.name), mode: cup.mode })}>
+              {t('cup.rematch')}
+            </Button>
+            <Button variant="outline" onClick={shareTable}>
+              <Share2 size={16} /> {t('cup.shareTable')}
+            </Button>
+          </div>
+        </section>
+      )}
       <div className="-mt-2 flex items-center gap-2 text-sm text-muted">
         {cup.mode === 'odds' ? <Zap size={15} className="text-warn" /> : <Target size={15} className="text-chalk" />}
         <span>{t(cup.mode === 'odds' ? 'cup.modeOddsShort' : 'cup.modeScoreShort')}</span>
       </div>
 
-      <section className={cx('rounded-2xl border p-4', unsent ? 'border-chalk/50 bg-chalk/5' : 'border-line bg-panel')}>
+      <section className={cx('rounded-2xl border p-4', unsent ? 'border-chalk/50 bg-chalk/5' : 'border-line bg-panel', over && 'hidden')}>
         <div className="flex items-start gap-3">
           <Users size={20} className="mt-0.5 shrink-0 text-chalk" />
           <div className="min-w-0 flex-1 text-sm">

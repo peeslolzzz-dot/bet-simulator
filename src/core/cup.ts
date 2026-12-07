@@ -63,18 +63,34 @@ export function sides(f: Fixture): [number, number, number] | undefined {
 }
 
 export function newCup(name: string, mode: CupMode, fixtures: Fixture[], now: number): Cup {
+  const n = name.trim().slice(0, 40) || 'Friends cup';
+  const list = [...fixtures].sort((a, b) => a.kickoff - b.kickoff).slice(0, MAX_CUP_MATCHES);
   return {
-    id: randomId(8),
-    name: name.trim().slice(0, 40) || 'Friends cup',
+    id: cupIdOf(mode, n, list.map((f) => matchRef(f.id))),
+    name: n,
     mode,
     created: now,
-    matches: [...fixtures]
-      .sort((a, b) => a.kickoff - b.kickoff)
-      .slice(0, MAX_CUP_MATCHES)
-      .map((f) => ({ id: f.id, h: f.home.name, a: f.away.name, k: f.kickoff, ...(mode === 'odds' ? { o: sides(f) } : {}) })),
+    matches: list.map((f) => {
+      const o = sides(f);
+      // odds in steps of 0.05, so they survive the short link exactly
+      return { id: f.id, h: f.home.name, a: f.away.name, k: f.kickoff, ...(mode === 'odds' && o ? { o: o.map(roundOdds) as [number, number, number] } : {}) };
+    }),
     players: {},
   };
 }
+
+const roundOdds = (x: number) => Math.min(64.75, Math.max(1.05, Math.round(x * 20) / 20));
+
+/** FNV-1a: a short, stable code for a text. */
+function fnv(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h;
+}
+/** Five characters standing for a match id in a link (each app finds the match in its own list). */
+export const matchRef = (id: string) => fnv(id).toString(36).padStart(7, '0').slice(-5);
+/** The same cup made on two phones gets the same id, so the id never has to travel. */
+const cupIdOf = (mode: CupMode, name: string, refs: string[]) => fnv(`${mode}|${name}|${refs.join('')}`).toString(36);
 
 export const randomId = (n: number) => {
   const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -231,6 +247,67 @@ export async function decodeCup(s: string): Promise<{ cup: Cup; playerId: string
   } catch {
     return null;
   }
+}
+
+// Short links: plain query parameters, about 150 characters for ten matches.
+//   g  game: s (score) or o (odds)      n  cup name
+//   m  match codes, 5 characters each   o  odds ×20 in base 36, 2 characters each (odds cup)
+//   p  player id   u  player name   t  time of the picks (seconds, base 36)
+//   k  picks: two digits per match (score) or h/d/a per match (odds), "-" for none
+
+export function shortLink(cup: Cup, playerId: string): string {
+  const e = cup.players[playerId];
+  const q = new URLSearchParams();
+  q.set('g', cup.mode === 'odds' ? 'o' : 's');
+  q.set('n', cup.name);
+  q.set('m', cup.matches.map((m) => matchRef(m.id)).join(''));
+  if (cup.mode === 'odds') q.set('o', cup.matches.map((m) => (m.o ?? [0, 0, 0]).map((x) => Math.round(x * 20).toString(36).padStart(2, '0')).join('')).join(''));
+  if (e) {
+    q.set('p', playerId);
+    q.set('u', e.name);
+    q.set('t', Math.round(e.at / 1000).toString(36));
+    q.set(
+      'k',
+      cup.matches
+        .map((m) => {
+          const p = e.picks[m.id];
+          if (cup.mode === 'odds') return p ? p.toLowerCase() : '-';
+          return p ? p.split('-').join('') : '--';
+        })
+        .join(''),
+    );
+  }
+  return q.toString();
+}
+
+/** A short link back into a cup; `find` turns a match code into this app's match. */
+export function readShortLink(q: URLSearchParams, find: (ref: string) => Fixture | undefined, now: number): { cup: Cup; playerId: string } | null {
+  const g = q.get('g');
+  const refs = (q.get('m') ?? '').match(/[0-9a-z]{5}/g) ?? [];
+  if ((g !== 's' && g !== 'o') || !refs.length) return null;
+  const mode: CupMode = g === 'o' ? 'odds' : 'score';
+  const name = (q.get('n') ?? '').trim().slice(0, 40) || 'Friends cup';
+  const odds = q.get('o') ?? '';
+  const matches: CupMatch[] = refs.slice(0, MAX_CUP_MATCHES).map((ref, i) => {
+    const f = find(ref);
+    const o = mode === 'odds' ? ([0, 1, 2].map((j) => parseInt(odds.slice(i * 6 + j * 2, i * 6 + j * 2 + 2), 36) / 20) as [number, number, number]) : undefined;
+    const base = f ? { id: f.id, h: f.home.name, a: f.away.name, k: f.kickoff } : { id: `?${ref}`, h: '?', a: '?', k: 0 };
+    return { ...base, ...(o && o.every((x) => x > 1) ? { o } : {}) };
+  });
+  const cup: Cup = { id: cupIdOf(mode, name, refs.slice(0, MAX_CUP_MATCHES)), name, mode, created: now, matches, players: {} };
+  const pid = (q.get('p') ?? '').slice(0, 16);
+  if (pid) {
+    const k = q.get('k') ?? '';
+    const w = mode === 'odds' ? 1 : 2;
+    const picks: Record<string, string> = {};
+    matches.forEach((m, i) => {
+      const c = k.slice(i * w, i * w + w);
+      const p = mode === 'odds' ? c.toUpperCase() : /^\d\d$/.test(c) ? `${c[0]}-${c[1]}` : '';
+      if (p && validPick(mode, p)) picks[m.id] = p;
+    });
+    cup.players[pid] = { name: (q.get('u') ?? '').trim().slice(0, 24) || 'Player', at: parseInt(q.get('t') ?? '0', 36) * 1000 || 0, picks };
+  }
+  return { cup, playerId: pid };
 }
 
 /** "🏆 Weekend cup: 1. Leo 7 · 2. Ola 4 …" for the group chat. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fixture } from './types';
-import { decodeCup, encodeCup, mergeCup, mergeEntry, newCup, outcome, points, standings, suggestMatches, type Cup } from './cup';
+import { decodeCup, encodeCup, matchRef, mergeCup, mergeEntry, newCup, outcome, points, readShortLink, shortLink, standings, suggestMatches, type Cup } from './cup';
 
 const H = 3600_000;
 const NOW = Date.parse('2026-12-09T09:00:00Z');
@@ -83,5 +83,26 @@ describe('friends cups', () => {
     expect(back?.cup.players.me).toEqual({ name: 'Leo', at: NOW, picks: { a: 'H', b: 'D' } });
     expect(mergeCup(undefined, back!.cup, NOW).players.me.picks).toEqual({ a: 'H', b: 'D' });
     expect(await decodeCup('zgarbage')).toBeNull();
+  });
+
+  it('fits ten matches in a short link and reads it back', () => {
+    const list = Array.from({ length: 10 }, (_, i) => fx(`oa:${'0123456789abcdef'.repeat(2)}${i}`, i + 1));
+    const byRef = new Map(list.map((f) => [matchRef(f.id), f]));
+    expect(byRef.size).toBe(10);
+    for (const mode of ['score', 'odds'] as const) {
+      let cup = newCup('Office cup', mode, list, NOW);
+      const picks = Object.fromEntries(list.map((f, i) => [f.id, mode === 'odds' ? 'HDA'[i % 3] : `${i % 4}-${(i + 1) % 3}`]));
+      picks[list[9].id] = undefined as never;
+      delete picks[list[9].id];
+      cup = mergeEntry(cup, 'abc123', { name: 'Øyvind', at: NOW, picks }, NOW);
+      const q = shortLink(cup, 'abc123');
+      const url = `https://playpitchwise.com/?${q}`;
+      expect(url.length).toBeLessThan(mode === 'odds' ? 250 : 160);
+      const back = readShortLink(new URLSearchParams(q), (r) => byRef.get(r), NOW);
+      expect(back?.cup.id).toBe(cup.id);
+      expect(back?.cup.matches.map((m) => [m.id, m.o])).toEqual(cup.matches.map((m) => [m.id, m.o]));
+      expect(back?.cup.players.abc123).toEqual({ name: 'Øyvind', at: NOW, picks });
+    }
+    expect(readShortLink(new URLSearchParams('g=x&m=abc'), () => undefined, NOW)).toBeNull();
   });
 });

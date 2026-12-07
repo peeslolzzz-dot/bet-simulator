@@ -1,7 +1,7 @@
 import { BarChart3, CalendarDays, Download, History, Layers, Settings as Cog, Timer, Trophy } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEAGUE } from './core/leagues';
-import { requestPersistence } from './data/db';
+import { db, requestPersistence } from './data/db';
 import { maybeRunBrowserRobot } from './data/browserFeed';
 import { quickResults } from './data/quickResults';
 import { LIVE_POLL_MS, liveCandidates, pollLive, useLive } from './data/liveFeed';
@@ -17,7 +17,7 @@ import { Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
 import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { FriendsView, useFriendsNav } from './ui/friends/FriendsView';
-import { decodeCup } from './core/cup';
+import { decodeCup, matchRef, readShortLink, type Cup } from './core/cup';
 import { useCups } from './state/cups';
 import { SlipView } from './ui/slip/SlipView';
 import { install, useInstall } from './ui/install';
@@ -105,23 +105,38 @@ export default function App() {
   useEffect(() => {
     requestPersistence();
   }, []);
-  // a friends-cup link (?cup=…): add the cup or the friend's picks, then show the cup
+  // a friends-cup link (?g=…&m=…, or the older ?cup=…): add the cup or the friend's picks, then
+  // show the cup. Short links name the matches by code, so this waits for the match list.
+  const cupLink = useRef(new URLSearchParams(location.search));
   useEffect(() => {
-    const code = new URLSearchParams(location.search).get('cup');
-    if (!code) return;
-    const url = new URL(location.href);
-    url.searchParams.delete('cup');
-    history.replaceState(null, '', url.pathname + url.search + '#friends');
-    void decodeCup(code).then((r) => {
+    const q = cupLink.current;
+    const old = q.get('cup');
+    const short = q.has('g') && q.has('m');
+    if (!old && !short) return;
+    if (!ready) {
+      // show the Friends tab at once; the cup opens when the matches have loaded
+      setTabState('friends');
+      return;
+    }
+    cupLink.current = new URLSearchParams();
+    history.replaceState(null, '', location.pathname + '#friends');
+    void (async () => {
+      let r: { cup: Cup; playerId: string } | null = null;
+      if (old) r = await decodeCup(old);
+      else {
+        const all = await db.fixtures.toArray();
+        const byRef = new Map(all.map((x) => [matchRef(x.id), x]));
+        r = readShortLink(q, (ref) => byRef.get(ref), Date.now());
+      }
       if (!r) return push(t('cup.badLink'), 'err');
       useCups.getState().receive(r.cup);
       useFriendsNav.getState().go(r.cup.id);
       setTabState('friends');
       const who = r.cup.players[r.playerId];
       if (who && r.playerId !== useCups.getState().me.id) push(t('cup.joined', { name: who.name, cup: r.cup.name }));
-    });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ready]);
   useEffect(() => {
     upkeep();
   }, [profile, settings.demoOffset, settings.provider, settings.afKey, settings.oaKey, settings.leagues.join(','), upkeep]);
