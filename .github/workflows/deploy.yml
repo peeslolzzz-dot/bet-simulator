@@ -64,7 +64,18 @@ jobs:
             done
             # the match pages published before, so the archive keeps them (scripts/pages.ts)
             git --work-tree=dist checkout FETCH_HEAD -- predictions 2>/dev/null || true
+            # the previous version's app files stay one more round: a phone holding an older copy of
+            # the page (browsers keep it for minutes) would otherwise get a blank screen
+            mkdir -p "$RUNNER_TEMP/prevsite"
+            git --work-tree="$RUNNER_TEMP/prevsite" checkout FETCH_HEAD -- index.html assets 2>/dev/null || true
             git reset -q
+            if [ -f "$RUNNER_TEMP/prevsite/index.html" ]; then
+              keep=$(grep -o 'assets/[A-Za-z0-9_.-]*' "$RUNNER_TEMP/prevsite/index.html" | sort -u)
+              later=$(for f in $keep; do [ -f "$RUNNER_TEMP/prevsite/$f" ] && grep -o '[A-Za-z0-9_]*-[A-Za-z0-9_-]\{8\}\.\(js\|css\)' "$RUNNER_TEMP/prevsite/$f"; done | sort -u | sed 's#^#assets/#')
+              for f in $keep $later; do
+                if [ -f "$RUNNER_TEMP/prevsite/$f" ] && [ ! -f "dist/$f" ]; then cp "$RUNNER_TEMP/prevsite/$f" "dist/$f" && echo "Kept $f"; fi
+              done
+            fi
           fi
       - name: Run the data robot and publish (again every few minutes while matches are on)
         env:

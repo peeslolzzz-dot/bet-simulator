@@ -1,7 +1,7 @@
 // Offline support for the installed app: the app itself is cached (it works without a
 // connection: predictions, history and statistics live on the device); match data is always
 // fetched fresh when there is a connection and falls back to the last copy when there is not.
-const CACHE = 'pitchwise-v2';
+const CACHE = 'pitchwise-v3';
 const SCOPE = new URL(self.registration.scope).pathname;
 
 self.addEventListener('install', (e) => {
@@ -51,8 +51,10 @@ self.addEventListener('fetch', (e) => {
   const app = req.mode === 'navigate' && (url.pathname === SCOPE || url.pathname === SCOPE + 'index.html');
   if (req.mode === 'navigate' && !app) return;
   // the app and match data: network first, the cached copy when offline
+  // the page itself is always checked with the server, so it never points at app files that an
+  // update has removed
   e.respondWith(
-    fetch(req)
+    (req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req))
       .then((res) => {
         if (res.ok && (req.mode === 'navigate' || url.pathname.endsWith('.json') || url.pathname.endsWith('.webmanifest'))) {
           const copy = res.clone();

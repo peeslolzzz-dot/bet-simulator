@@ -32,6 +32,20 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // an app file missing just after an update (an older copy of this page): load it again, once
+      addEventListener(
+        'error',
+        function (e) {
+          var el = e.target, src = el && (el.src || el.href);
+          if (src && /\/assets\//.test(src) && !sessionStorage.getItem('pw:reloaded')) {
+            sessionStorage.setItem('pw:reloaded', '1');
+            location.reload();
+          }
+        },
+        true,
+      );
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
