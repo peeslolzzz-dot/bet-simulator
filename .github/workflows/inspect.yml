@@ -37,3 +37,12 @@ jobs:
                   print('  stakes without bet', sum(e.get('betId') not in ids for e in st), 'bets without stake', len(ids - {e.get('betId') for e in st}))
           PY
           python3 s.py
+          echo "=== friend cards (what friends see)"
+          curl -sS -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/pitch-87f7c/databases/(default)/documents/profiles?pageSize=50" > profiles.json
+          python3 -c "
+          import json, hashlib
+          for d in json.load(open('profiles.json')).get('documents', []):
+              u = d['name'].replace('/profiles/', '/users/')
+              f = d['fields']; n = lambda k: float(list(f[k].values())[0]) if k in f else None
+              print('card for game', hashlib.sha1(u.encode()).hexdigest()[:6], 'balance', n('balance'), 'profit', n('pl'), 'record', n('won'), '-', n('lost'), 'open', n('open'), 'made', n('at'))
+          "

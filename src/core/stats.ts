@@ -233,9 +233,10 @@ export interface BankrollPoint {
 /** Balance after every ledger movement, together with cumulative settled profit/loss. */
 export function bankrollSeries(ledger: LedgerEntry[], bets: Bet[]): BankrollPoint[] {
   type Ev = { ts: number; dBal: number; dPl: number };
-  // the starting bankroll always comes first, even if a clock skew stamped another entry earlier
+  // the starting bankroll always comes first, even if a clock skew stamped another entry earlier;
+  // a correction (adjust) belongs with it: it repairs the starting money, it is not new money now
   const firstTs = Math.min(...ledger.map((e) => e.ts));
-  const evs: Ev[] = ledger.map((e) => ({ ts: e.type === 'start' ? Math.min(e.ts, firstTs) : e.ts, dBal: e.amount, dPl: 0 }));
+  const evs: Ev[] = ledger.map((e) => ({ ts: e.type === 'start' || e.type === 'adjust' ? Math.min(e.ts, firstTs) : e.ts, dBal: e.amount, dPl: 0 }));
   for (const b of bets) if (b.status === 'settled' && b.settledAt) evs.push({ ts: b.settledAt, dBal: 0, dPl: pl(b) });
   evs.sort((a, b) => a.ts - b.ts || b.dBal - a.dBal);
   const out: BankrollPoint[] = [];

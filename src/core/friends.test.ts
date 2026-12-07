@@ -45,4 +45,10 @@ describe('friend cards', () => {
     const rows = ranking([{ id: 'x', card: card('X', 50) }, { id: 'y', card: card('Y', 300) }, { id: 'z', card: card('Z', 50) }], 'all', NOW);
     expect(rows.map((r) => [r.id, r.rank])).toEqual([['y', 1], ['x', 2], ['z', 2]]);
   });
+
+  it('a correction counts in the balance, not in the profit', () => {
+    const fixed = makeCard('Leo', undefined, bets, [...ledger, { profile: 'live', ts: 9, type: 'adjust', amount: 10_000 }], NOW);
+    expect(fixed.balance).toBe(c.balance + 10_000);
+    expect(fixed.pl).toBe(c.pl);
+  });
 });
