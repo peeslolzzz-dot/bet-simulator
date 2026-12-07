@@ -22,10 +22,14 @@ jobs:
         run: echo "::notice::FIREBASE_SA is not set, nothing to do."
       - id: auth
         if: env.SA != ''
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.FIREBASE_SA || secrets.FIRENAME_SA || secrets.FIRENAME__SA }}
-          token_format: access_token
+        run: |
+          # a login token straight from the key (gcloud is on GitHub's runners)
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          t=$(gcloud auth print-access-token)
+          echo "::add-mask::$t"
+          echo "access_token=$t" >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/sa.json"
       - name: Database
         if: env.SA != ''
         env:
