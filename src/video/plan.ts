@@ -128,6 +128,6 @@ const TAGS: Record<LeagueCode, string> = {
 export function caption(kind: 'predictions' | 'results', cards: MatchCard[], site: string): string {
   const tags = ['#football', '#soccer', ...new Set(cards.map((c) => TAGS[c.league]))].join(' ');
   if (kind === 'predictions')
-    return `What our football model expects: ${cards.map((c) => `${c.home}–${c.away}`).join(', ')}. Not tips: just maths. Predict for free with virtual money (no real money) at ${site}. ${tags}`;
-  return `How did our model's favourites do this week? Betting $100 on every favourite shows how the bookmaker's margin works. Virtual money only at ${site}. ${tags}`;
+    return `Who wins? Our football model's chances for ${cards.map((c) => `${c.home}–${c.away}`).join(', ')} ⚽ Do you agree? Make your own predictions in the free football prediction game at ${site} ${tags}`;
+  return `How did our model's favourites do this week? ⚽ Even the favourites lose more often than you think. Think you can do better? Free football prediction game at ${site} ${tags}`;
 }

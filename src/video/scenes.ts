@@ -1,10 +1,9 @@
 // The page each short video is filmed from: 1080×1920 scenes, drawn for any moment t by
 // window.render(t), so every frame is exact (scripts/videos.ts screenshots it 30 times a second).
-import { favouritesProfit, leagueName, type MatchCard, type ResultCard, type Side } from './plan';
+import { leagueName, type MatchCard, type ResultCard, type Side } from './plan';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const pct = (x: number) => Math.round(x * 100);
-const money = (x: number) => `${x < 0 ? '−' : '+'}$${Math.abs(Math.round(x)).toLocaleString('en-US')}`;
 
 const LOGO = `<svg viewBox="0 0 32 32" width="64" height="64"><rect width="32" height="32" rx="8" fill="#172019"/><rect x="6" y="7" width="20" height="18" rx="2" fill="none" stroke="#c6f45a" stroke-width="2"/><line x1="16" y1="7" x2="16" y2="25" stroke="#c6f45a" stroke-width="2"/><circle cx="16" cy="16" r="3.2" fill="none" stroke="#c6f45a" stroke-width="2"/></svg>`;
 
@@ -62,7 +61,7 @@ function prediction(c: MatchCard, i: number, n: number): Scene {
   <div class="teams"><div class="team" data-pop="0.05">${esc(c.home)}</div><div class="vs">vs</div><div class="team" data-pop="0.15">${esc(c.away)}</div></div>
   <div class="bars">${bars(c)}</div>
   ${c.score ? `<div class="score" data-pop="1.3">Most likely score <b>${esc(c.score.replace('-', '–'))}</b></div>` : ''}
-  <div class="odds" data-pop="1.5">Pitchwise odds&nbsp; ${c.odds.H.toFixed(2)} · ${c.odds.D.toFixed(2)} · ${c.odds.A.toFixed(2)}</div>
+
 </div>`,
   };
 }
@@ -87,7 +86,7 @@ function outro(site: string, line: string): Scene {
   <div data-pop="0.05">${LOGO.replace(/64/g, '150')}</div>
   <h1 class="title small" data-pop="0.2">${esc(line)}</h1>
   <div class="site" data-pop="0.5">${esc(site)}</div>
-  <p class="sub" data-pop="0.8">Free · virtual money only · no real money · 18+</p>
+  <p class="sub" data-pop="0.8">Free football prediction game · no money involved</p>
 </div>`,
   };
 }
@@ -105,15 +104,14 @@ export function predictionsVideo(cards: MatchCard[], site: string, now: number) 
 
 export function resultsVideo(cards: ResultCard[], site: string) {
   const hits = cards.filter((c) => c.hit).length;
-  const profit = favouritesProfit(cards);
+  const avg = Math.round((cards.reduce((s, c) => s + c.p[c.pick], 0) / cards.length) * 100);
   const summary: Scene = {
     dur: 4.6,
     html: `<div class="center">
   <div class="kicker" data-pop="0.05">This week</div>
   <h1 class="title" data-pop="0.2"><span data-count="${hits}" data-delay="0.3">0</span> of ${cards.length}<br>favourites won</h1>
-  <p class="sub big" data-pop="1.2">$100 on every favourite at our odds:</p>
-  <div class="profit ${profit < 0 ? 'neg' : 'pos'}" data-pop="1.6">${money(profit)}</div>
-  <p class="sub" data-pop="2.4">${profit < 0 ? 'That is the bookmaker’s margin at work.' : 'A good week. Over a season, the margin wins.'}</p>
+  <p class="sub big" data-pop="1.2">The favourites had a ${avg}% chance on average.</p>
+  <p class="sub" data-pop="2.0">Football is never certain. That is what makes it fun.</p>
 </div>`,
   };
   return page([intro('Last 7 days', 'How did our<br>model do?', 'The favourite by our numbers, and the final score.'), ...cards.map((c, i) => result(c, i, cards.length)), summary, outro(site, 'Try beating the model')]);

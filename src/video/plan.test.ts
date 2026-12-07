@@ -38,7 +38,8 @@ describe('video plans', () => {
     expect(p.map((c) => c.id)).toEqual(['a', 'b', 'd']);
     expect(p[0].p.H + p[0].p.D + p[0].p.A).toBeCloseTo(1, 9);
     expect(p[0].score).toBe('1-1');
-    expect(caption('predictions', p, 'example.com')).toContain('virtual money');
+    expect(caption('predictions', p, 'example.com')).toContain('free football prediction game');
+    expect(caption('predictions', p, 'example.com')).not.toMatch(/bet|odds|money|\$/i);
     const v = predictionsVideo(p, 'example.com', NOW);
     expect(v.duration).toBeGreaterThan(10);
     expect(v.html).toContain('Home a');
