@@ -19,7 +19,16 @@
     <meta name="apple-mobile-web-app-title" content="Pitchwise" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+    <!-- fonts never hold the page back: it draws at once with the phone's own font and switches when they arrive -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <style>
+      html, body { margin: 0; background: #0a0f0c; color: #e8efe9; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      .boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; box-sizing: border-box; }
+      .boot-dot { width: 10px; height: 10px; border-radius: 50%; background: #c6f45a; animation: boot 1s ease-in-out infinite alternate; }
+      @keyframes boot { from { opacity: .25; transform: scale(.8); } to { opacity: 1; transform: scale(1.2); } }
+      .boot-slow { display: none; font-size: 14px; color: #9aa79e; max-width: 280px; }
+      .boot-slow button { margin-top: 12px; height: 42px; padding: 0 20px; border: 0; border-radius: 10px; background: #c6f45a; color: #0a0f0c; font-weight: 600; font-size: 15px; }
+    </style>
     <title>Pitchwise – free football predictions with virtual money</title>
     <link rel="canonical" href="https://playpitchwise.com/" />
     <meta property="og:type" content="website" />
@@ -31,7 +40,23 @@
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- shown until the app has loaded (the app replaces it) -->
+      <div class="boot">
+        <div class="boot-dot"></div>
+        <div>Loading Pitchwise…</div>
+        <div class="boot-slow" id="boot-slow">
+          This is taking long. Check your connection, or load the page again.<br />
+          <button onclick="location.reload()">Reload</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        var el = document.getElementById('boot-slow');
+        if (el) el.style.display = 'block';
+      }, 8000);
+    </script>
     <script>
       // an app file missing just after an update (an older copy of this page): load it again, once
       addEventListener(
