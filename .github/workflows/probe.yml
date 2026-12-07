@@ -6,16 +6,40 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Download samples from free data sources
+      - name: Check the live site
         run: |
           mkdir -p out && cd out
-          get() { code=$(curl -sL --max-time 25 -o "$1" -w '%{http_code}' "$2" || true); touch "$1"; echo "$code $(wc -c < "$1") $2" | tee -a status.txt; }
-          UA='Mozilla/5.0 (compatible; football-simulator-robot)'
-          ls() { curl -sL --max-time 25 -A "$UA" -o "ls-$1.json" "https://prod-public-api.livescore.com/v1/api/app/date/soccer/$1/0?MD=1"; echo "ls $1 $(wc -c < ls-$1.json)" | tee -a status.txt; }
-          bbcu() { q="selectedEndDate=$2&selectedStartDate=$2&todayDate=$(date -u +%F)&urn=urn:bbc:sportsdata:football:$1&useSdApi=false"; get "bbc-${1//:/_}-$2.json" "https://web-cdn.api.bbci.co.uk/wc-poll-data/container/sport-data-scores-fixtures?$q"; }
-          for u in team:norway team:england team:italy tournament:nations-league tournament:uefa-nations-league-league-a tournament:european-championship-qualifying tournament:euro-2028-qualifying tournament:european-championship tournament:world-cup-qualifying-europe tournament:fifa-world-cup-qualifying-uefa; do bbcu $u 2026-11-14; bbcu $u 2026-11-17; done
-          date -u | tee -a status.txt
+          S=https://playpitchwise.com
+          curl -sSI "$S/" > head.txt; curl -sSI "$S/sw.js" >> head.txt
+          curl -sS "$S/" > index.html
+          for a in $(grep -o 'assets/[A-Za-z0-9_.-]*' index.html | sort -u); do echo "$(curl -s -o /dev/null -w '%{http_code}' "$S/$a") $a"; done | tee assets.txt
+      - name: Open it in a phone browser
+        run: |
+          cd out
+          npm i -s playwright@1 >/dev/null && npx -y playwright install --with-deps chromium >/dev/null
+          cat > open.cjs <<'JS'
+          const { chromium, devices } = require('playwright');
+          (async () => {
+            const b = await chromium.launch();
+            for (const hash of ['', '#friends']) {
+              const p = await (await b.newContext({ ...devices['Pixel 7'] })).newPage();
+              p.on('pageerror', (e) => console.log('PAGEERROR', hash, e.message, (e.stack || '').split('\n').slice(0, 4).join(' / ')));
+              p.on('console', (m) => m.type() === 'error' && console.log('CONSOLE', hash, m.text().slice(0, 300)));
+              p.on('response', (r) => r.status() >= 400 && console.log('HTTP', r.status(), r.url()));
+              await p.goto('https://playpitchwise.com/' + hash);
+              await p.waitForTimeout(6000);
+              await p.reload();
+              await p.waitForTimeout(6000);
+              console.log('TEXT', hash, (await p.locator('body').innerText()).replace(/\n/g, ' | ').slice(0, 300));
+              await p.screenshot({ path: `shot${hash.replace('#', '-')}.png` });
+            }
+            await b.close();
+          })();
+          JS
+          node open.cjs 2>&1 | tee browser.txt
+          rm -rf node_modules package*.json
       - name: Save to the probe-data branch
+        if: always()
         run: |
           cd out
           git init -q -b probe-data && git add -A
