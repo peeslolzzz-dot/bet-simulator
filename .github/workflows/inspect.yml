@@ -34,6 +34,10 @@ jobs:
                   print('  bets', len(B), 'open', sum(b['status'] == 'open' for b in B), 'staked', sum(b['stake'] for b in B), 'returned', round(sum(b.get('ret') or 0 for b in B), 2), 'first bet', f(min(b['placedAt'] for b in B)) if B else None)
                   ids = {b['id'] for b in B}
                   st = [e for e in L if e['type'] == 'stake']
+                  for b in sorted(B, key=lambda b: b['placedAt']):
+                      print('   bet', f(b['placedAt']), 'stake', b['stake'], 'odds', b['odds'], b['status'], b.get('outcome'), 'ret', b.get('ret'), 'settled', f(b['settledAt']) if b.get('settledAt') else None)
+                      for l in b['legs']:
+                          print('     ', l['league'], l['home'], '-', l['away'], 'kick', f(l['kickoff']), [x['key'] for x in l['sels']], 'result', l.get('result'), 'score', l.get('score'), 'inplay', l.get('inplay'))
                   print('  stakes without bet', sum(e.get('betId') not in ids for e in st), 'bets without stake', len(ids - {e.get('betId') for e in st}))
           PY
           python3 s.py
