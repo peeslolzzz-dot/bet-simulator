@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balanceOf } from './bankroll';
-import { gameKey, mergeGame, type Game } from './merge';
+import { gameKey, mergeGame, planSync, retire, type Game } from './merge';
 import type { Bet, LedgerEntry } from './types';
 
 const D = 86_400_000;
@@ -51,5 +51,26 @@ describe('one game on two devices', () => {
     const m = mergeGame(old, fresh);
     expect(m.bets).toEqual([]);
     expect(m.ledger).toEqual([L('start', T + 3 * D, 10_000)]);
+  });
+
+  it('never combines two different games', () => {
+    const phone = base();
+    const laptop: Game = { bets: [bet('x', T + 5 * 3600_000)], ledger: [L('start', T + 3600_000, 10_000), L('stake', T + 5 * 3600_000, -100, 'x')], allowance: {}, resetAt: {} };
+    expect(planSync(laptop, phone)).toBe('ask');
+    expect(planSync(phone, phone)).toBe('merge');
+    expect(planSync({ ...laptop, bets: [], ledger: [L('start', T + 3600_000, 10_000)] }, phone)).toBe('takeRemote');
+    expect(planSync(laptop, { ...phone, bets: [], ledger: [L('start', T, 10_000)] })).toBe('keepLocal');
+    expect(planSync(laptop, null)).toBe('merge');
+    // the laptop's game is kept: the phone, still on the old game, takes it without asking
+    const kept = retire(laptop, phone);
+    expect(planSync(phone, kept)).toBe('takeRemote');
+    expect(planSync(kept, phone)).toBe('keepLocal');
+  });
+
+  it('a reset on another device is not a different game', () => {
+    const old = base();
+    const fresh: Game = { bets: [bet('n', T + 4 * D)], ledger: [L('start', T + 3 * D, 10_000)], allowance: {}, resetAt: { live: T + 3 * D } };
+    expect(planSync(old, fresh)).toBe('merge');
+    expect(planSync(fresh, old)).toBe('merge');
   });
 });

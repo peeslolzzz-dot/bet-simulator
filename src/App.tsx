@@ -14,6 +14,7 @@ import { useSlip } from './state/slip';
 import { ActiveView, HistoryView } from './ui/bets/BetsViews';
 import { useBalance, useBets, useFixtureLookup, useFixtures, useLedger, useNow } from './ui/hooks';
 import { Button, Dialog, Toasts, cx, useToasts } from './ui/kit';
+import { SyncChoice } from './ui/SyncChoice';
 import { MatchesView } from './ui/matches/MatchesView';
 import { SettingsView } from './ui/settings/SettingsView';
 import { FriendsView, useFriendsNav } from './ui/friends/FriendsView';
@@ -395,6 +396,7 @@ export default function App() {
         </div>
       </Dialog>
       <Toasts />
+      <SyncChoice />
     </div>
   );
 }

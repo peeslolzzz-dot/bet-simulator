@@ -2,7 +2,8 @@
 // balance) the same on every device. Firebase itself (./fb) only loads for players who log in.
 import { create } from 'zustand';
 import { cardKey, makeCard } from '../core/friends';
-import { emptyGame, gameKey, mergeGame, type Game } from '../core/merge';
+import { emptyGame, gameKey, mergeGame, planSync, retire, type Game } from '../core/merge';
+import { balanceOf } from '../core/bankroll';
 import type { Bet, LedgerEntry } from '../core/types';
 import { db } from '../data/db';
 import { useCups } from '../state/cups';
@@ -16,10 +17,23 @@ interface Account {
   user: Who | null;
   syncedAt: number | null;
   error: string | null;
+  /** Two different games (this device's and the account's): the player picks one. */
+  conflict: { local: GameSummary; remote: GameSummary } | null;
 }
 
+export type GameSummary = { balance: number; bets: number; open: number; started: number };
+const summary = (g: Game): GameSummary => {
+  const live = g.ledger.filter((e) => e.profile === 'live');
+  return {
+    balance: balanceOf(live),
+    bets: g.bets.filter((b) => b.profile === 'live').length,
+    open: g.bets.filter((b) => b.profile === 'live' && b.status === 'open').length,
+    started: Math.min(...live.filter((e) => e.type === 'start').map((e) => e.ts)),
+  };
+};
+
 const FLAG = 'pw:account';
-export const useAccount = create<Account>(() => ({ status: localStorage.getItem(FLAG) ? 'loading' : 'out', user: null, syncedAt: null, error: null }));
+export const useAccount = create<Account>(() => ({ status: localStorage.getItem(FLAG) ? 'loading' : 'out', user: null, syncedAt: null, error: null, conflict: null }));
 
 
 /** My friends and their cards (while logged in). */
@@ -42,6 +56,12 @@ export function cloud(): Promise<FB> {
         stopInbox?.();
         stopInbox = null;
         useFriends.setState({ friends: {}, loaded: false, inbox: [] });
+        // a new login (or none): nothing is known about the account's game yet
+        remote = null;
+        gotRemote = false;
+        pushed = '';
+        cardSent = '';
+        useAccount.setState({ conflict: null });
         if (!u) {
           localStorage.removeItem(FLAG);
           useAccount.setState({ status: 'out', user: null, syncedAt: null });
@@ -111,11 +131,15 @@ async function readLocal(): Promise<Game> {
   for (const r of kv) {
     if (r.k.startsWith('allowance:last:')) g.allowance[r.k.slice(15)] = String(r.v);
     if (r.k.startsWith('reset:')) g.resetAt[r.k.slice(6)] = Number(r.v);
+    if (r.k === 'sync:retired' && Array.isArray(r.v)) g.retired = r.v as number[];
   }
   return g;
 }
 
 async function writeLocal(g: Game): Promise<void> {
+  // this device's game becomes exactly g
+  await db.kv.where('k').startsWithAnyOf(['allowance:last:', 'reset:', 'sync:retired']).delete();
+  if (g.retired?.length) await db.kv.put({ k: 'sync:retired', v: g.retired });
   await db.bets.clear();
   await db.ledger.clear();
   await db.bets.bulkPut(g.bets as Bet[]);
@@ -133,12 +157,19 @@ const serial = (f: () => Promise<void>) => (busy = busy.then(f, f));
 /** This device's game merged with the account's; whatever changed is saved on both sides. */
 function mergeIn(fb: FB): Promise<void> {
   return serial(async () => {
+    if (useAccount.getState().conflict) return; // waiting for the player to pick a game
     const merged = await db.transaction('rw', db.bets, db.ledger, db.kv, async () => {
       const local = await readLocal();
-      const m = remote ? mergeGame(local, remote) : local;
+      const plan = planSync(local, remote);
+      if (plan === 'ask') {
+        useAccount.setState({ conflict: { local: summary(local), remote: summary(remote!) } });
+        return null;
+      }
+      const m = plan === 'takeRemote' ? remote! : plan === 'keepLocal' ? retire(local, remote!) : remote ? mergeGame(local, remote) : local;
       if (gameKey(m) !== gameKey(local)) await writeLocal(m);
       return m;
     });
+    if (!merged) return;
     const key = gameKey(merged);
     if ((!remote || key !== gameKey(remote)) && key !== pushed) {
       await fb.saveGame(merged);
@@ -146,6 +177,27 @@ function mergeIn(fb: FB): Promise<void> {
     }
     await publishCard(fb, merged.bets, merged.ledger).catch((e) => console.error('card', e));
     useAccount.setState({ syncedAt: Date.now() });
+  });
+}
+
+/** The player's choice between this device's game and the account's. */
+export function resolveConflict(keep: 'account' | 'device'): Promise<void> {
+  return serial(async () => {
+    const fb = await cloud();
+    const r = remote;
+    if (!r) return void useAccount.setState({ conflict: null });
+    const game = await db.transaction('rw', db.bets, db.ledger, db.kv, async () => {
+      const local = await readLocal();
+      const g = keep === 'account' ? r : retire(local, r);
+      await writeLocal(g);
+      return g;
+    });
+    if (keep === 'device') {
+      await fb.saveGame(game);
+      pushed = gameKey(game);
+    }
+    useAccount.setState({ conflict: null, syncedAt: Date.now() });
+    await publishCard(fb, game.bets, game.ledger).catch((e) => console.error('card', e));
   });
 }
 

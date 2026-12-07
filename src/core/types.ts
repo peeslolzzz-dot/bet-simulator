@@ -165,7 +165,8 @@ export interface Bet {
   settledAt?: number;
 }
 
-export type LedgerType = 'start' | 'allowance' | 'stake' | 'return';
+/** adjust: a one-off correction (for example after two separate games were wrongly combined). */
+export type LedgerType = 'start' | 'allowance' | 'stake' | 'return' | 'adjust';
 
 export interface LedgerEntry {
   id?: number;

@@ -542,6 +542,16 @@ export const en = {
   'inv.from': "{name} invited you to a cup",
   'inv.gone': "That cup no longer exists.",
   'inv.notify': "{name} invited you to \"{cup}\"",
+  'sync.title': "Which game do you want to keep?",
+  'sync.text': "This device has a different game from the one saved on your account. Pick the one to keep: it will be the same on all your devices.",
+  'sync.account': "Saved on your account",
+  'sync.device': "On this device",
+  'sync.bets': "{n} predictions",
+  'sync.bet1': "1 prediction",
+  'sync.open': "{n} open",
+  'sync.since': "started {date}",
+  'sync.keep': "Keep this one",
+  'sync.note': "The other game is removed. Games are never added together, so nobody gets two starting bankrolls.",
 } as const;
 
 export type Dict = Record<keyof typeof en, string>;
