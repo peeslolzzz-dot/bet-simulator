@@ -333,11 +333,14 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         share: ((a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * plays,
         // cards per appearance, pulled towards a typical 0.15 while there are few matches
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
-        // share of the team's goals he sets up, like the goals share
-        ...(assistsKnown && a.an >= 3 ? { assist: ((a.as + PRIOR_SHARE * PRIOR_GOALS) / (a.AG + PRIOR_GOALS)) * plays } : {}),
+        plays,
+        // share of the team's goals he sets up when he plays (a bet on a player who does not play
+        // is void), pulled towards 5 % as if over 10 more goals: fitted on LiveScore's history
+        ...(assistsKnown && a.an >= 3 ? { assist: (a.as + 0.05 * 10) / (a.AG + 10) } : {}),
         // shots per appearance that are not goals (`so`: saved, `sh`: off target or blocked),
-        // pulled towards a quiet 0.15 and 0.35 while there are few matches
-        ...(shotsKnown && a.sn >= 3 ? { saved: r4(((a.so + 0.15 * 3) / (a.sn + 3)) * plays), missed: r4(((a.sh + 0.35 * 3) / (a.sn + 3)) * plays) } : {}),
+        // pulled towards the average player's 0.2 and 0.6 as if over 3 more matches; × 1.15, which
+        // matched the shots that followed best (recent matches undercount the regulars)
+        ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.15 * (a.so + 0.2 * 3)) / (a.sn + 3)), missed: r4((1.15 * (a.sh + 0.6 * 3)) / (a.sn + 3)) } : {}),
       };
     });
   // the players likely to play score 90 % of the team's goals (own goals and late substitutes the
@@ -347,15 +350,16 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     const k = Math.min(0.9 / total, 2);
     list = list.map((p) => ({ ...p, share: p.share * k }));
   }
-  // the same for assists, to the team's assists per goal (pulled towards 0.7)
-  const assistTotal = list.reduce((x, p) => x + (p.assist ?? 0), 0);
+  // the same for assists: the players likely to play (weighted by how likely) set up 95 % of the
+  // team's assists per goal (about 6 in 10 goals have one), never scaled more than twice
+  const assistTotal = list.reduce((x, p) => x + (p.assist ?? 0) * p.plays, 0);
   if (assistsKnown && assistTotal > 0) {
-    const perGoal = Math.min(0.85, (teamAssists + 0.7 * 10) / (teamGoalsA + 10));
-    const k = Math.min((perGoal * 0.92) / assistTotal, 2);
+    const perGoal = Math.min(0.85, (teamAssists + 0.6 * 10) / (teamGoalsA + 10));
+    const k = Math.max(0.5, Math.min((perGoal * 0.95) / assistTotal, 2));
     list = list.map((p) => (p.assist === undefined ? p : { ...p, assist: r4(p.assist * k) }));
   }
   const kept = list
-    .map((p) => ({ ...p, share: r4(p.share) }))
+    .map(({ plays: _, ...p }) => ({ ...p, share: r4(p.share) }))
     .filter((p) => p.share >= 0.03 || (p.card ?? 0) >= 0.12 || (p.assist ?? 0) >= 0.04 || (p.saved ?? 0) + (p.missed ?? 0) >= 0.8)
     .sort((x, y) => y.share - x.share)
     .slice(0, 16);
@@ -363,7 +367,7 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
   if (kept.reduce((x, p) => x + p.share, 0) < 0.35) return [];
   // the same for assists: the listed players set up most of the goals, or no assist prices
   const setUp = kept.reduce((x, p) => x + (p.assist ?? 0), 0);
-  if (setUp > 0 && (setUp < 0.4 || setUp > 0.85)) return kept.map(({ assist: _, ...p }) => p);
+  if (setUp > 0 && (setUp < 0.35 || setUp > 1.1)) return kept.map(({ assist: _, ...p }) => p);
   return kept;
 }
 

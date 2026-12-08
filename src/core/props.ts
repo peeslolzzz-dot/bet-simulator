@@ -136,9 +136,10 @@ function binomPmf(n: number, p: number): number[] {
 const SHOTS_MAX = 14;
 /**
  * A player's shot counts vary more from match to match than a Poisson count (a quiet game, then
- * six shots): negative binomial with this shape (variance = mean + mean² / shape).
+ * six shots): negative binomial with this shape (variance = mean + mean² / shape), fitted on
+ * LiveScore's history.
  */
-export const SHOTS_SHAPE = 2.5;
+export const SHOTS_SHAPE = 2;
 function nbPmf(mean: number, n: number): number[] {
   const r = SHOTS_SHAPE,
     q = mean / (r + mean);

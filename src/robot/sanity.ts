@@ -24,10 +24,11 @@ export function oddsProblems(list: Iterable<Fixture>, now: number): string[] {
       const lam = side === 'H' ? f.model.lh : f.model.la;
       const best = Math.min(...ps.map((p) => f.selections.find((s) => s.key === `SC:ANY:${p.id}`)?.odds ?? Infinity));
       if (lam >= 2 && isFinite(best) && best > 4) out.push(`${name}: best ${side === 'H' ? f.home.name : f.away.name} goalscorer at ${best}`);
-      // assists: at most one per goal, and most goals have one
+      // assists: about 6 in 10 goals have one (the listed players' shares, given they play, can add
+      // up to a little more: not all of them play)
       const withAssist = ps.filter((p) => p.assist !== undefined);
       const assists = withAssist.reduce((a, p) => a + p.assist!, 0);
-      if (withAssist.length >= 5 && (assists < 0.35 || assists > 0.85)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players set up ${(assists * 100).toFixed(0)} % of the goals`);
+      if (withAssist.length >= 5 && (assists < 0.35 || assists > 1.1)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players set up ${(assists * 100).toFixed(0)} % of the goals`);
       // a team has about 8 to 20 shots a match; one player rarely averages more than 6
       const shots = ps.reduce((a, p) => a + (p.saved ?? 0) + (p.missed ?? 0) + p.share * lam, 0);
       const most = Math.max(0, ...ps.map((p) => (p.saved ?? 0) + (p.missed ?? 0)));
