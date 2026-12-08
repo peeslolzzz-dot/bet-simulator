@@ -1,9 +1,9 @@
 name: Download match history for model tests
-# Collects football-data.co.uk season files (results, shots, expected goals) as an artifact, so
-# changes to the odds model can be tested on past seasons.
+# Collects football-data.co.uk season files (results, shots, expected goals) on the model-data
+# branch, so changes to the odds model can be tested on past seasons.
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
 jobs:
   get:
     runs-on: ubuntu-latest
@@ -19,8 +19,9 @@ jobs:
           done
           curl -sfL -A "$UA" -o fd/NOR.csv https://www.football-data.co.uk/new/NOR.csv || echo "missing NOR"
           ls -la fd | head -80
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fd
-          path: fd
-          retention-days: 7
+      - name: Save to the model-data branch
+        run: |
+          cd fd
+          git init -q -b model-data && git add -A
+          git -c user.name=robot -c user.email=robot@users.noreply.github.com commit -qm "match history $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" model-data
