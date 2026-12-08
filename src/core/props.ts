@@ -6,7 +6,14 @@
 //   COR:<line>:O|U   total corners             COR:MOST:H|D|A     most corners (D = equal)
 //   CRD:<line>:O|U   total cards (yellow and red cards shown, each counts 1)
 //   PC:<player>      player to be shown a card (yellow or red)
+//   PS:AST:<player>  to assist                 PS:GA:<player>   to score and assist
+//   PS:GOA:<player>  to score or assist        PS:SH<n>:<player> n or more shots
+//   PS:ST<n>:<player> n or more shots on target
 //
+// A player's goals, assists and shots are priced together: each of his team's goals is his with
+// probability `share`, and each one he does not score he sets up with probability
+// assist / (1 - share); his shots are his goals plus saved shots and shots off target or blocked
+// (Poisson). So a pick such as "to score + 2 shots on target" is priced from one model.
 // Pricing: a player's goals are modelled as each of his team's goals being scored by him with
 // probability `share` (the team's goals come from the score model), so singles and Bet Builder
 // combinations with the match result are consistent. Corners and cards per team are Poisson.
@@ -22,7 +29,12 @@ export type ScKind = 'ANY' | 'FIRST' | '2' | '3';
 export const SC_KINDS: ScKind[] = ['ANY', 'FIRST', '2', '3'];
 
 /** Margin per market family (at least the house edge). */
-export const PROP_MARGIN = { SC: 0.07, PC: 0.07, COR: 0.05, CRD: 0.05 } as const;
+export const PROP_MARGIN = { SC: 0.07, PC: 0.07, PS: 0.07, COR: 0.05, CRD: 0.05 } as const;
+/** Player specials: assists, goal and assist, shots, shots on target. */
+export type PsKind = 'AST' | 'GA' | 'GOA' | 'SH1' | 'SH2' | 'SH3' | 'ST1' | 'ST2';
+export const PS_ASSIST_KINDS: PsKind[] = ['AST', 'GA', 'GOA'];
+export const PS_SHOT_KINDS: PsKind[] = ['SH1', 'SH2', 'SH3', 'ST1', 'ST2'];
+export const keyPS = (kind: PsKind, player: string) => `PS:${kind}:${player}`;
 export const CORNER_LINES = [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5];
 export const CARD_LINES = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
 /** Maximum odds offered on a goalscorer selection. */
@@ -34,12 +46,14 @@ export const keyCorMost = (side: 'H' | 'D' | 'A') => `COR:MOST:${side}`;
 export const keyCRD = (line: number, side: 'O' | 'U') => `CRD:${line}:${side}`;
 export const keyPC = (player: string) => `PC:${player}`;
 
-export const isPropKey = (key: string) => /^(SC|PC|COR|CRD):/.test(key);
-/** Selection keys about one player (goalscorer, card). */
-export const isPlayerKey = (key: string) => key.startsWith('SC:') || key.startsWith('PC:');
+export const isPropKey = (key: string) => /^(SC|PC|PS|COR|CRD):/.test(key);
+/** Selection keys about one player (goalscorer, player specials, card). */
+export const isPlayerKey = (key: string) => key.startsWith('SC:') || key.startsWith('PS:') || key.startsWith('PC:');
+/** Keys priced from the player's goals model (goals, assists, shots), which depend on the score. */
+const isGoalModelKey = (key: string) => key.startsWith('SC:') || key.startsWith('PS:');
 
 export interface PropKey {
-  market: 'SC' | 'PC' | 'COR' | 'CRD';
+  market: 'SC' | 'PC' | 'PS' | 'COR' | 'CRD';
   side: string; // SC: kind; COR/CRD: O|U, or H|D|A for most corners
   line?: number;
   player?: string;
@@ -49,7 +63,7 @@ export function parsePropKey(key: string): PropKey {
   const i = key.indexOf(':');
   const market = key.slice(0, i) as PropKey['market'];
   const rest = key.slice(i + 1);
-  if (market === 'SC') {
+  if (market === 'SC' || market === 'PS') {
     const j = rest.indexOf(':');
     return { market, side: rest.slice(0, j), player: rest.slice(j + 1) };
   }
@@ -110,19 +124,101 @@ export function mostProbs(lh: number, la: number): { H: number; D: number; A: nu
 
 const playerOf = (fx: Fixture, id?: string): Player | undefined => fx.players?.find((p) => p.id === id);
 
+function binomPmf(n: number, p: number): number[] {
+  const out: number[] = [];
+  let c = 1;
+  for (let k = 0; k <= n; k++) {
+    out.push(c * Math.pow(p, k) * Math.pow(1 - p, n - k));
+    c = (c * (n - k)) / (k + 1);
+  }
+  return out;
+}
+/** P(Poisson(l) >= n). */
+function poisTail(l: number, n: number): number {
+  if (n <= 0) return 1;
+  let below = 0,
+    p = Math.exp(-l);
+  for (let k = 0; k < n; k++) {
+    below += p;
+    p = (p * l) / (k + 1);
+  }
+  return Math.max(0, 1 - below);
+}
+const SHOTS_MAX = 14;
+
+/**
+ * Probability that every goal, assist and shot selection of ONE player wins, given the final score
+ * (h, a). Null when the fixture lacks the player or the data a selection needs.
+ */
+export function playerProbGiven(keys: string[], fx: Fixture, h: number, a: number): number | null {
+  const ks = keys.map(parsePropKey);
+  const pl = playerOf(fx, ks[0]?.player);
+  if (!pl) return null;
+  const needAssist = ks.some((k) => k.market === 'PS' && PS_ASSIST_KINDS.includes(k.side as PsKind));
+  const needShots = ks.some((k) => k.market === 'PS' && PS_SHOT_KINDS.includes(k.side as PsKind));
+  if (needAssist && pl.assist === undefined) return null;
+  if (needShots && (pl.saved === undefined || pl.missed === undefined)) return null;
+  const g = pl.team === 'H' ? h : a;
+  const s = Math.min(0.95, Math.max(0, pl.share));
+  // each goal he does not score: set up by him with this probability
+  const ap = needAssist ? Math.min(0.95, Math.max(0, pl.assist! / Math.max(0.05, 1 - s))) : 0;
+  const total = h + a;
+  const first = ks.some((k) => k.market === 'SC' && k.side === 'FIRST');
+  // the least shots on target and shots the selections ask for
+  let needOn = 0,
+    needAll = 0;
+  for (const k of ks)
+    if (k.market === 'PS' && k.side.startsWith('ST')) needOn = Math.max(needOn, Number(k.side.slice(2)));
+    else if (k.market === 'PS' && k.side.startsWith('SH')) needAll = Math.max(needAll, Number(k.side.slice(2)));
+  const pk = binomPmf(g, s);
+  let p = 0;
+  for (let k = 0; k <= g; k++) {
+    if (pk[k] === 0) continue;
+    // goals
+    let ok = true;
+    for (const x of ks)
+      if (x.market === 'SC' && x.side !== 'FIRST' && k < (x.side === 'ANY' ? 1 : Number(x.side))) ok = false;
+    if (!ok) continue;
+    let w = pk[k];
+    if (first) w *= total > 0 ? k / total : 0;
+    if (w === 0) continue;
+    // assists: of the other g - k goals
+    if (needAssist) {
+      const pj = binomPmf(g - k, ap);
+      let q = 0;
+      for (let j = 0; j <= g - k; j++) {
+        const fine = ks.every((x) => x.market !== 'PS' || (x.side === 'AST' ? j >= 1 : x.side === 'GA' ? k >= 1 && j >= 1 : x.side === 'GOA' ? k >= 1 || j >= 1 : true));
+        if (fine) q += pj[j];
+      }
+      w *= q;
+    }
+    // shots: his goals, plus saved shots, plus shots off target or blocked
+    if (needShots) {
+      let q = 0;
+      let px = Math.exp(-pl.saved!);
+      for (let x = 0; x <= SHOTS_MAX; x++) {
+        if (k + x >= needOn) q += px * poisTail(pl.missed!, needAll - k - x);
+        px = (px * pl.saved!) / (x + 1);
+      }
+      w *= Math.min(1, q);
+    }
+    p += w;
+  }
+  return Math.max(0, Math.min(1, p));
+}
+
 /**
  * Probability of a prop selection given the final score (h, a). Corner and card markets do
  * not depend on the score in this model. Returns null if the fixture lacks the data.
  */
 export function propProbGiven(key: string, fx: Fixture, h: number, a: number): number | null {
   const k = parsePropKey(key);
-  if (k.market === 'SC') {
+  if (k.market === 'SC' && k.side !== 'FIRST') {
     const pl = playerOf(fx, k.player);
     if (!pl) return null;
-    const g = pl.team === 'H' ? h : a;
-    if (k.side === 'FIRST') return h + a > 0 ? (g / (h + a)) * pl.share : 0;
-    return binomTail(g, pl.share, k.side === 'ANY' ? 1 : Number(k.side));
+    return binomTail(pl.team === 'H' ? h : a, pl.share, k.side === 'ANY' ? 1 : Number(k.side));
   }
+  if (k.market === 'SC' || k.market === 'PS') return playerProbGiven([key], fx, h, a);
   if (k.market === 'PC') {
     const pl = playerOf(fx, k.player);
     return pl?.card ? 1 - Math.exp(-pl.card) : null;
@@ -136,7 +232,7 @@ export function propProbGiven(key: string, fx: Fixture, h: number, a: number): n
 
 /** Marginal probability of a prop selection. */
 export function propProb(key: string, fx: Fixture): number | null {
-  if (!key.startsWith('SC:')) return propProbGiven(key, fx, 0, 0);
+  if (!isGoalModelKey(key)) return propProbGiven(key, fx, 0, 0);
   if (!fx.model) return null;
   const m = scoreMatrix(fx.model);
   let p = 0;
@@ -166,6 +262,12 @@ export function propSelections(fx: Fixture): Selection[] {
         if (p !== null) add(key, p, PROP_MARGIN.SC, SC_MAX_ODDS);
       }
     for (const pl of fx.players) if (pl.card) add(keyPC(pl.id), 1 - Math.exp(-pl.card), PROP_MARGIN.PC, 26);
+    for (const pl of fx.players)
+      for (const kind of [...(pl.assist !== undefined ? PS_ASSIST_KINDS : []), ...(pl.saved !== undefined && pl.missed !== undefined ? PS_SHOT_KINDS : [])]) {
+        const key = keyPS(kind, pl.id);
+        const p = propProb(key, fx);
+        if (p !== null) add(key, p, PROP_MARGIN.PS, 151);
+      }
   }
   for (const [market, lines, margin] of [
     ['COR', CORNER_LINES, PROP_MARGIN.COR],
@@ -203,6 +305,21 @@ export function evaluateProp(key: string, st: MatchStats | undefined): Outcome |
       return st.first === k.player ? 'W' : 'L';
     }
     return g >= (k.side === 'ANY' ? 1 : Number(k.side)) ? 'W' : 'L';
+  }
+  if (k.market === 'PS') {
+    if (!st.played || !st.goals) return null;
+    if (!st.played.includes(k.player!)) return 'V';
+    const g = st.goals[k.player!] ?? 0;
+    if (PS_ASSIST_KINDS.includes(k.side as PsKind)) {
+      if (!st.assists) return null;
+      const as = st.assists[k.player!] ?? 0;
+      const won = k.side === 'AST' ? as >= 1 : k.side === 'GA' ? g >= 1 && as >= 1 : g >= 1 || as >= 1;
+      return won ? 'W' : 'L';
+    }
+    if (!st.shots) return null;
+    const [all, on] = st.shots[k.player!] ?? [0, 0];
+    const n = Number(k.side.slice(2));
+    return (k.side.startsWith('ST') ? on : all) >= n ? 'W' : 'L';
   }
   if (k.market === 'PC') {
     if (!st.played || !st.booked) return null;

@@ -194,6 +194,7 @@ const GOAL = 36,
   PEN_GOAL = 37,
   OWN_GOAL = 39,
   YELLOW = 43,
+  ASSIST = 63,
   SECOND_YELLOW = 44,
   RED = 45;
 const CARDS = new Set([YELLOW, SECOND_YELLOW, RED]);
@@ -211,6 +212,10 @@ export interface LsDetails {
   played: string[];
   /** Ids of players shown a card (a booked substitute who never came on stays out of `played`). */
   booked: string[];
+  /** Assists in the 90 minutes per player id, for goals that count (own goals have none). */
+  assists: Record<string, number>;
+  /** Shots and shots on target (goals included) in the 90 minutes per player id, when LiveScore has its shot map. */
+  shots?: Record<string, [number, number]>;
   /** 0 = home, 1 = away, for every player who played. */
   side: Record<string, 0 | 1>;
   names: Record<string, string>;
@@ -240,6 +245,29 @@ function flatten(list: any[]): any[] {
 }
 const order = (x: any) => (int(x?.Min) ?? 0) * 100 + (int(x?.MinEx) ?? 0);
 const minuteOf = (x: any) => (int(x?.Min) ?? 0) + Math.min(int(x?.MinEx) ?? 0, 30) / 100;
+
+/**
+ * Shots per player in the 90 minutes from the statistics answer's shot map: [shots, on target].
+ * Shot types: 1 saved, 2 off target or blocked, 3 goal (on target = 1 and 3, as LiveScore's team
+ * totals count them). Undefined when the match has no shot map.
+ */
+export function parseLsShots(statJson: any): Record<string, [number, number]> | undefined {
+  const map = statJson?.shotsMap;
+  if (!map || typeof map !== 'object') return undefined;
+  const out: Record<string, [number, number]> = {};
+  let n = 0;
+  for (const half of ['1', '2'])
+    for (const t of Array.isArray(map[half]) ? map[half] : [])
+      for (const x of Array.isArray(t?.shots) ? t.shots : []) {
+        const type = int(x?.ST);
+        if (!x?.Aid || !type) continue;
+        const r = (out[pid(x.Aid)] ??= [0, 0]);
+        r[0]++;
+        if (type === 1 || type === 3) r[1]++;
+        n++;
+      }
+  return n ? out : undefined;
+}
 
 /**
  * Details from the incidents, line-ups and statistics answers. Returns null without a usable
@@ -295,6 +323,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
     ag = 0,
     first: string | null | undefined = null,
     firstSeen = false;
+  const counted = new Set<string>(); // running scores of the goals that count, "1-0"
   for (const x of regular) {
     const it = int(x?.IT),
       s = x?.Nm === 1 ? 0 : x?.Nm === 2 ? 1 : -1;
@@ -312,6 +341,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
       }
       if (to === 0) hg++;
       else ag++;
+      counted.add(`${hg}-${ag}`);
       timeline.push({ m: minuteOf(x), k: 'g' });
       if (it === OWN_GOAL) {
         if (x.ID) add(pid(x.ID), (1 - to) as 0 | 1, fullName(x));
@@ -333,6 +363,19 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
       if (it === SECOND_YELLOW || it === RED) timeline.push({ m: minuteOf(x), k: 'r' });
     }
   }
+  // assists: listed with their goal (the same running score); an assist to a goal left out above
+  // (corrected or repeated) does not count
+  const assists: Record<string, number> = {};
+  for (const x of regular) {
+    if (int(x?.IT) !== ASSIST || !x.ID || (x.Nm !== 1 && x.Nm !== 2)) continue;
+    const sc = Array.isArray(x.Sc) ? x.Sc.map(int) : null;
+    // one assist per goal (a goal listed twice brings its assist twice)
+    if (sc && !counted.delete(`${sc[0]}-${sc[1]}`)) continue;
+    const id = pid(x.ID);
+    assists[id] = (assists[id] ?? 0) + 1;
+    add(id, (x.Nm - 1) as 0 | 1, fullName(x));
+  }
+  const shots = parseLsShots(statJson);
   const stat: any[] = Array.isArray(statJson?.Stat) ? statJson.Stat : [];
   const sh = stat.find((x) => x?.Tnb === 1),
     sa = stat.find((x) => x?.Tnb === 2);
@@ -346,6 +389,8 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
     first,
     played: [...played],
     booked: [...booked],
+    assists,
+    ...(shots ? { shots } : {}),
     side,
     names,
     timeline,

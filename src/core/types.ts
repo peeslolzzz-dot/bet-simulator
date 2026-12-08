@@ -2,7 +2,7 @@
 
 export type Profile = 'demo' | 'live';
 export type LeagueCode = 'EPL' | 'UCL' | 'UEL' | 'UECL' | 'LALIGA' | 'SERIEA' | 'BUNDES' | 'LIGUE1' | 'CHAMP' | 'INTL' | 'ELITE';
-export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'DNB' | 'WM' | 'WTN' | 'CLS' | 'OE' | 'EG' | 'RB' | 'RT' | 'SC' | 'PC' | 'COR' | 'CRD';
+export type MarketType = '1X2' | 'OU' | 'AH' | 'BTTS' | 'DC' | 'CS' | 'TT' | 'DNB' | 'WM' | 'WTN' | 'CLS' | 'OE' | 'EG' | 'RB' | 'RT' | 'SC' | 'PC' | 'PS' | 'COR' | 'CRD';
 export type DataSource = 'demo' | 'apifootball' | 'oddsapi' | 'espn' | 'fd' | 'ls';
 
 export type FixtureStatus =
@@ -42,6 +42,11 @@ export interface Player {
   share: number;
   /** Expected cards (yellow or red) per appearance, when known. */
   card?: number;
+  /** Share of the team's goals this player sets up (assists), when known. */
+  assist?: number;
+  /** Expected shots per match that are not goals: on target (saved) and off target or blocked. */
+  saved?: number;
+  missed?: number;
 }
 
 /** Expected corners and cards per team, used to price those markets. */
@@ -62,6 +67,10 @@ export interface MatchStats {
   played?: string[];
   /** Ids of players shown a yellow or red card. */
   booked?: string[];
+  /** Assists per player id (goals that count), when the source lists them. */
+  assists?: Record<string, number>;
+  /** Shots and shots on target (goals included) per player id, when the source has them. */
+  shots?: Record<string, [number, number]>;
 }
 
 export interface Fixture {

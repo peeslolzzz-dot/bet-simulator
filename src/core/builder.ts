@@ -2,7 +2,7 @@
 // (not by multiplying odds), so correlated picks such as "Home win + Over 2.5" are priced realistically.
 import { MAX_GOALS, scoreMatrix, type ScoreMatrix } from './model';
 import { CS_MARGIN, HOUSE_EDGE, canPush, evaluate, groupOf, isScoreKey, roundOddsDown } from './markets';
-import { PROP_MARGIN, isPropKey, propProbGiven } from './props';
+import { PROP_MARGIN, isPropKey, parsePropKey, playerProbGiven, propProbGiven } from './props';
 import type { Fixture } from './types';
 
 export const BUILDER_MAX_SELECTIONS = 6;
@@ -20,7 +20,14 @@ export type BuilderPrice =
  */
 export function jointProb(keys: string[], m: ScoreMatrix, fx?: Fixture): number {
   const score = keys.filter(isScoreKey);
-  const props = keys.filter((k) => !isScoreKey(k));
+  // one player's goals, assists and shots are priced together (they depend on each other)
+  const byPlayer = new Map<string, string[]>();
+  for (const k of keys)
+    if (k.startsWith('SC:') || k.startsWith('PS:')) {
+      const id = parsePropKey(k).player!;
+      byPlayer.set(id, [...(byPlayer.get(id) ?? []), k]);
+    }
+  const props = keys.filter((k) => !isScoreKey(k) && !k.startsWith('SC:') && !k.startsWith('PS:'));
   let p = 0;
   for (let h = 0; h <= MAX_GOALS; h++)
     for (let a = 0; a <= MAX_GOALS; a++) {
@@ -34,6 +41,10 @@ export function jointProb(keys: string[], m: ScoreMatrix, fx?: Fixture): number 
       for (const k of props) {
         if (q === 0) break;
         q *= fx ? (propProbGiven(k, fx, h, a) ?? 0) : 0;
+      }
+      for (const ks of byPlayer.values()) {
+        if (q === 0) break;
+        q *= fx ? (playerProbGiven(ks, fx, h, a) ?? 0) : 0;
       }
       p += q;
     }

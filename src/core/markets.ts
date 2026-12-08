@@ -70,7 +70,8 @@ export function parseKey(key: string): ParsedKey {
     case 'RT':
       return { market: p[0], side: `${p[1]}:${p[2]}`, ...(p[0] === 'RT' ? { line: COMBO_LINE } : {}) };
     case 'SC':
-      return { market: 'SC', side: p[1], player: p.slice(2).join(':') };
+    case 'PS':
+      return { market: p[0], side: p[1], player: p.slice(2).join(':') };
     case 'PC':
       return { market: 'PC', side: 'Y', player: p.slice(1).join(':') };
     case 'COR':
@@ -103,6 +104,8 @@ export function groupOf(key: string): string {
   if (k.market === 'TT') return `TT:${k.team}`;
   if (k.market === 'CLS') return `CLS:${k.side}`;
   if (k.market === 'SC') return `SC:${k.player}`;
+  // player specials: one assist pick, one shots line and one shots-on-target line per player
+  if (k.market === 'PS') return `${k.side.startsWith('SH') ? 'SH' : k.side.startsWith('ST') ? 'ST' : 'PA'}:${k.player}`;
   if (k.market === 'PC') return `PC:${k.player}`;
   if (k.market === 'COR' || k.market === 'CRD') return k.line === undefined ? `${k.market}:MOST` : `${k.market}:T`;
   return k.market;

@@ -113,6 +113,11 @@ export function selLabel(t: T, key: string, home: string, away: string, _lang: L
       return t(`sel.sc${k.side}` as any, { name: player ?? '?' });
     case 'PC':
       return t('sel.pc', { name: player ?? '?' });
+    case 'PS': {
+      const name = player ?? '?';
+      if (k.side.startsWith('SH') || k.side.startsWith('ST')) return t(k.side.startsWith('SH') ? 'sel.psSH' : 'sel.psST', { name, n: k.side.slice(2) });
+      return t(`sel.ps${k.side}` as any, { name });
+    }
     case 'COR':
     case 'CRD': {
       if (k.line === undefined) return `${t('sel.mostCorners')}: ${k.side === 'H' ? home : k.side === 'A' ? away : t('sel.equal')}`;
@@ -124,7 +129,7 @@ export function selLabel(t: T, key: string, home: string, away: string, _lang: L
 
 /** Player name for a goalscorer key, from the fixture. */
 export function playerName(fx: { players?: { id: string; name: string }[] } | undefined, key: string): string | undefined {
-  if (!key.startsWith('SC:') && !key.startsWith('PC:')) return undefined;
+  if (!key.startsWith('SC:') && !key.startsWith('PS:') && !key.startsWith('PC:')) return undefined;
   const id = parseKey(key).player;
   return fx?.players?.find((p) => p.id === id)?.name;
 }

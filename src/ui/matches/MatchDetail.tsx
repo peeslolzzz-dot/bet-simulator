@@ -81,6 +81,7 @@ function Markets({ fx }: { fx: Fixture }) {
       ['handicap', /^(AH|WM):/],
       ['combos', /^(RB|RT|CS):/],
       ['players', /^(SC|PC):/],
+      ['PS', /^PS:/],
       ['specials', /^(COR|CRD):/],
     ] as const
   ).filter(([, re]) => has(re));
@@ -243,6 +244,10 @@ function Markets({ fx }: { fx: Fixture }) {
       {on('players') && <Scorers fx={fx} dis={dis} />}
       {on('players') && <PlayerCards fx={fx} dis={dis} />}
 
+      {on('PS') && <PlayerTable fx={fx} dis={dis} title={t('market.PA')} cols={[['PS:AST', t('col.assist')], ['PS:GA', t('col.ga')], ['PS:GOA', t('col.goa')]]} />}
+      {on('PS') && <PlayerTable fx={fx} dis={dis} title={t('market.SH')} cols={[1, 2, 3].map((n) => [`PS:SH${n}`, t('col.shots', { n })] as [string, string])} />}
+      {on('PS') && <PlayerTable fx={fx} dis={dis} title={t('market.ST')} cols={[1, 2].map((n) => [`PS:ST${n}`, t('col.sot', { n })] as [string, string])} />}
+
       {on('combos') && <CorrectScore fx={fx} dis={dis} />}
 
       {on('specials') && by('COR:').length > 0 && (
@@ -269,7 +274,7 @@ function Markets({ fx }: { fx: Fixture }) {
         </MarketBlock>
       )}
 
-      {(on('players') || on('specials')) && fx.selections.some((s) => isPropKey(s.key)) && (
+      {(on('players') || on('PS') || on('specials')) && fx.selections.some((s) => isPropKey(s.key)) && (
         <p className="text-xs text-muted">{t('detail.propsNote')}</p>
       )}
     </div>
@@ -363,17 +368,37 @@ function CorrectScore({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean })
 /** Goalscorer table: one row per player, columns anytime / first / 2+ / hat-trick. */
 function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
   const { t } = useI18n();
-  const players = (fx.players ?? []).filter((p) => fx.selections.some((s) => s.key === `SC:ANY:${p.id}`));
-  if (!players.length) return null;
+  return (
+    <PlayerTable
+      fx={fx}
+      dis={dis}
+      title={t('market.SC')}
+      keep
+      cols={[
+        ['SC:ANY', t('sc.any')],
+        ['SC:FIRST', t('sc.first')],
+        ['SC:2', t('sc.two')],
+        ['SC:3', t('sc.three')],
+      ]}
+    />
+  );
+}
+
+/**
+ * One row per player, a column per selection ("SC:ANY" + ":" + player id). Only columns this match
+ * has prices for (e.g. no first goalscorer without goal times). Players in the fixture's order
+ * (likeliest scorers first) with `keep`, else by the first column's odds.
+ */
+function PlayerTable({ fx, dis, title, cols: all, keep }: { fx: Fixture; dis: (k: string) => boolean; title: string; cols: [string, string][]; keep?: boolean }) {
   const get = (k: string) => fx.selections.find((s) => s.key === k);
-  // only columns this match has prices for (e.g. no first goalscorer without goal times)
-  const cols = ([
-    ['ANY', t('sc.any')],
-    ['FIRST', t('sc.first')],
-    ['2', t('sc.two')],
-    ['3', t('sc.three')],
-  ] as [string, string][]).filter(([k]) => fx.selections.some((s) => s.key.startsWith(`SC:${k}:`)));
-  const team = (side: 'H' | 'A') => players.filter((p) => p.team === side);
+  const cols = all.filter(([k]) => fx.selections.some((s) => s.key.startsWith(`${k}:`)));
+  const players = (fx.players ?? []).filter((p) => cols.some(([k]) => get(`${k}:${p.id}`)));
+  if (!players.length || !cols.length) return null;
+  const odds = (id: string) => cols.map(([k]) => get(`${k}:${id}`)?.odds).find((x) => x !== undefined) ?? Infinity;
+  const team = (side: 'H' | 'A') => {
+    const l = players.filter((p) => p.team === side);
+    return keep ? l : l.sort((a, b) => odds(a.id) - odds(b.id));
+  };
   // phones: the full name on its own line above the odds; wider screens: name and odds in one row
   const grid = cx(
     'grid items-center gap-x-1.5 gap-y-1 sm:gap-2',
@@ -381,18 +406,21 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
       ? 'grid-cols-4 sm:grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))]'
       : cols.length === 3
         ? 'grid-cols-3 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(46px,64px))]'
-        : 'grid-cols-2 sm:grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]',
+        : cols.length === 2
+          ? 'grid-cols-2 sm:grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]'
+          : 'grid-cols-[minmax(0,1fr)_minmax(56px,72px)]',
   );
+  const one = cols.length === 1;
   return (
-    <MarketBlock title={t('market.SC')}>
+    <MarketBlock title={title}>
       <div className="space-y-3">
         {(['H', 'A'] as const).map((side) =>
           team(side).length ? (
             <div key={side}>
               <div className={cx(grid, 'mb-1 text-[11px] font-semibold text-faint')}>
-                <span className="col-span-full truncate text-xs text-muted sm:col-span-1 sm:text-[11px] sm:text-faint">{side === 'H' ? fx.home.name : fx.away.name}</span>
+                <span className={cx('truncate', !one && 'col-span-full text-xs text-muted sm:col-span-1 sm:text-[11px] sm:text-faint')}>{side === 'H' ? fx.home.name : fx.away.name}</span>
                 {cols.map(([k, l]) => (
-                  <span key={k} className="truncate text-center">
+                  <span key={k} className="truncate text-center leading-tight">
                     {l}
                   </span>
                 ))}
@@ -400,9 +428,9 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
               <div className="space-y-2.5 sm:space-y-1.5">
                 {team(side).map((p) => (
                   <div key={p.id} className={grid}>
-                    <span className="col-span-full text-sm leading-tight sm:col-span-1 sm:truncate">{p.name}</span>
+                    <span className={cx('text-sm leading-tight', one ? 'truncate' : 'col-span-full sm:col-span-1 sm:truncate')}>{p.name}</span>
                     {cols.map(([k, l]) => {
-                      const sel = get(`SC:${k}:${p.id}`);
+                      const sel = get(`${k}:${p.id}`);
                       return <OddsButton key={k} fx={fx} sel={sel} label={`${p.name} – ${l}`} disabled={sel && dis(sel.key)} bare />;
                     })}
                   </div>

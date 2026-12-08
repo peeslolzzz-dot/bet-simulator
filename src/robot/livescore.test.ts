@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../core/markets';
 import { evaluateProp } from '../core/props';
-import { lsLeague, lsStatus, lsTime, parseLsDay, parseLsDetails } from './livescore';
+import { lsLeague, lsStatus, lsTime, parseLsDay, parseLsDetails, parseLsShots } from './livescore';
 import { runRobot } from './robot';
 
 const H = 3600_000;
@@ -179,6 +179,40 @@ describe('LiveScore parsing', () => {
     expect(d.timeline).toEqual([{ m: 10, k: 'g' }, { m: 30, k: 'g' }, { m: 70, k: 'g' }, { m: 88, k: 'r' }]);
     // without a line-up there is nothing to settle player selections with
     expect(parseLsDetails(inc, {}, {})).toBeNull();
+  });
+});
+
+describe('LiveScore assists and shots', () => {
+  it('reads assists listed with their goal, and shots per player from the shot map', () => {
+    const ps = (n: number) => Array.from({ length: 11 }, (_, i) => ({ Aid: `${n}${i}`, Pid: `${n}${i}`, Ln: `P${n}${i}`, Fp: `${i}:1` }));
+    const lu = { Lu: [{ Tnb: 1, Ps: ps(1) }, { Tnb: 2, Ps: ps(2) }] };
+    const inc = {
+      Incs: {
+        '1': [
+          { Min: 27, Nm: 2, Sc: [0, 1], Incs: [{ Min: 27, Nm: 2, ID: '24', Ln: 'P24', IT: 36, Sc: [0, 1] }, { Min: 27, Nm: 2, ID: '27', Ln: 'P27', IT: 63, Sc: [0, 1] }] },
+          // the same goal listed again: neither the goal nor its assist counts twice
+          { Min: 28, Nm: 2, Sc: [0, 1], Incs: [{ Min: 28, Nm: 2, ID: '24', Ln: 'P24', IT: 36, Sc: [0, 1] }, { Min: 28, Nm: 2, ID: '27', Ln: 'P27', IT: 63, Sc: [0, 1] }] },
+        ],
+        '2': [{ Min: 60, Nm: 1, Sc: [1, 1], Incs: [{ Min: 60, Nm: 1, ID: '19', Ln: 'P19', IT: 37, Sc: [1, 1] }] }],
+      },
+    };
+    const sta = {
+      Stat: [{ Tnb: 1, Cos: 4 }, { Tnb: 2, Cos: 5 }],
+      shotsMap: {
+        '1': [{ Tnb: '2', shots: [{ ST: 3, Aid: '24' }, { ST: 2, Aid: '24' }, { ST: 1, Aid: '27' }] }],
+        '2': [{ Tnb: '1', shots: [{ ST: 3, Aid: '19' }, { ST: 2, Aid: '18' }] }, { Tnb: '2', shots: [{ ST: 1, Aid: '24' }] }],
+      },
+    };
+    const d = parseLsDetails(inc, lu, sta)!;
+    expect(d.score).toEqual({ home: 1, away: 1 });
+    expect(d.assists).toEqual({ 'ls:27': 1 }); // a penalty has no assist
+    expect(d.shots).toEqual({ 'ls:24': [3, 2], 'ls:27': [1, 1], 'ls:19': [1, 1], 'ls:18': [1, 0] });
+    expect(evaluateProp('PS:ST2:ls:24', d)).toBe('W');
+    expect(evaluateProp('PS:GA:ls:24', d)).toBe('L');
+    expect(evaluateProp('PS:AST:ls:27', d)).toBe('W');
+    // no shot map: no shot data, so shot picks wait (and are void after the time limit)
+    expect(parseLsShots({ Stat: [] })).toBeUndefined();
+    expect(parseLsDetails(inc, lu, { Stat: [] })!.shots).toBeUndefined();
   });
 });
 

@@ -309,4 +309,28 @@ describe('goalscorer shares', () => {
     expect(share('mid')).toBeLessThan(0.1);
     expect(share('keeper2')).toBe(0);
   });
+  it('gives assists and shot rates where the matches have them, none where they do not', () => {
+    const ms: Record<string, HistMatch> = {};
+    for (let i = 0; i < 8; i++)
+      ms[`m${i}`] = {
+        lg: 'x',
+        t: now - (i + 1) * 4 * D,
+        h: 'T',
+        a: `O${i}`,
+        hg: 2,
+        ag: 0,
+        // striker: a goal and 4 shots (2 on target) a match; the playmaker sets up a goal a match
+        st: { a: 1, s: 1, p: [['striker', 0, 1, 0, 0, 4, 2], ['mid', 0, i < 2 ? 1 : 0, 0, 1, 1, 0], ['back', 0, 0, 0, 0, 0, 0]] },
+      };
+    const list = teamPlayers({ ...emptyState(now), matches: ms, names: { striker: 'S', mid: 'M', back: 'B' } } as RobotState, 'T', 'H', now);
+    const pl = (id: string) => list.find((p) => p.id === id)!;
+    expect(pl('mid').assist!).toBeGreaterThan(0.35);
+    expect(pl('striker').assist!).toBeLessThan(0.05);
+    // 1 saved shot and 2 off target a match, pulled a little towards a quiet player's
+    expect(pl('striker').saved!).toBeGreaterThan(0.7);
+    expect(pl('striker').saved!).toBeLessThan(1);
+    expect(pl('striker').missed!).toBeGreaterThan(1.5);
+    // the old matches above have neither
+    expect(teamPlayers(st, 'T', 'H', now).some((p) => p.assist !== undefined || p.saved !== undefined)).toBe(false);
+  });
 });
