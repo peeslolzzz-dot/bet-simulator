@@ -1,0 +1,26 @@
+name: Download match history for model tests
+# Collects football-data.co.uk season files (results, shots, expected goals) as an artifact, so
+# changes to the odds model can be tested on past seasons.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir -p fd
+          UA="Mozilla/5.0 (compatible; football-simulator-robot)"
+          for s in 2223 2324 2425 2526 2627; do
+            for dv in E0 E1 SP1 I1 D1 F1 N1 P1 B1 SC0 T1; do
+              curl -sfL -A "$UA" -o "fd/${dv}_${s}.csv" "https://www.football-data.co.uk/mmz4281/$s/$dv.csv" || echo "missing $dv $s"
+              sleep 0.3
+            done
+          done
+          curl -sfL -A "$UA" -o fd/NOR.csv https://www.football-data.co.uk/new/NOR.csv || echo "missing NOR"
+          ls -la fd | head -80
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fd
+          path: fd
+          retention-days: 7
