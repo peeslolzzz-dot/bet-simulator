@@ -875,7 +875,7 @@ export async function runRobot(opts: {
     const older = Object.entries(st.matches)
       .filter(([k, m]) => k.startsWith('ls:') && m.st?.p.length && !m.st.a && now - m.t < 120 * D)
       .sort((a, b) => b[1].t - a[1].t);
-    for (const [k, m] of older.slice(0, Math.max(0, 45 - details))) {
+    for (const [k, m] of older.slice(0, Math.max(20, 60 - details))) {
       const id = k.slice(3);
       const det = parseLsDetails(await json(lsUrl('incidents', id)), await json(lsUrl('lineups', id)), await json(lsUrl('statistics', id)));
       reread++;
