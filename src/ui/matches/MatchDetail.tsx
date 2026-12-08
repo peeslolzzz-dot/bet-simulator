@@ -374,9 +374,14 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
     ['3', t('sc.three')],
   ] as [string, string][]).filter(([k]) => fx.selections.some((s) => s.key.startsWith(`SC:${k}:`)));
   const team = (side: 'H' | 'A') => players.filter((p) => p.team === side);
+  // phones: the full name on its own line above the odds; wider screens: name and odds in one row
   const grid = cx(
-    'grid items-center gap-1 sm:gap-2',
-    cols.length === 4 ? 'grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))]' : cols.length === 3 ? 'grid-cols-[minmax(0,1fr)_repeat(3,minmax(46px,64px))]' : 'grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]',
+    'grid items-center gap-x-1.5 gap-y-1 sm:gap-2',
+    cols.length === 4
+      ? 'grid-cols-4 sm:grid-cols-[minmax(0,1fr)_repeat(4,minmax(46px,64px))]'
+      : cols.length === 3
+        ? 'grid-cols-3 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(46px,64px))]'
+        : 'grid-cols-2 sm:grid-cols-[minmax(0,1fr)_repeat(2,minmax(46px,64px))]',
   );
   return (
     <MarketBlock title={t('market.SC')}>
@@ -385,17 +390,17 @@ function Scorers({ fx, dis }: { fx: Fixture; dis: (k: string) => boolean }) {
           team(side).length ? (
             <div key={side}>
               <div className={cx(grid, 'mb-1 text-[11px] font-semibold text-faint')}>
-                <span className="truncate">{side === 'H' ? fx.home.name : fx.away.name}</span>
+                <span className="col-span-full truncate text-xs text-muted sm:col-span-1 sm:text-[11px] sm:text-faint">{side === 'H' ? fx.home.name : fx.away.name}</span>
                 {cols.map(([k, l]) => (
                   <span key={k} className="truncate text-center">
                     {l}
                   </span>
                 ))}
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2.5 sm:space-y-1.5">
                 {team(side).map((p) => (
                   <div key={p.id} className={grid}>
-                    <span className="truncate text-sm">{p.name}</span>
+                    <span className="col-span-full text-sm leading-tight sm:col-span-1 sm:truncate">{p.name}</span>
                     {cols.map(([k, l]) => {
                       const sel = get(`SC:${k}:${p.id}`);
                       return <OddsButton key={k} fx={fx} sel={sel} label={`${p.name} – ${l}`} disabled={sel && dis(sel.key)} bare />;

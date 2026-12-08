@@ -23,7 +23,7 @@ import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMa
 import { findBbcEvent } from './bbc';
 import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
 import { accuracyOf, trackResults, type Accuracy, type Track } from './accuracy';
-import { expectedGoals, fitRatings, matchStrength, shotValue } from './ratings';
+import { cupExpectedGoals, expectedGoals, fitRatings, latestLeague, matchStrength, shotValue } from './ratings';
 import { challengeDay, pickChallenge, type Challenges } from '../core/challenge';
 import { nationKey, nationRows, NATIONS_URL, parseNations, tameNations, type NationResult } from './nations';
 
@@ -108,6 +108,8 @@ export interface LsState {
   res?: Record<string, LsResult>;
   /** The covered leagues when the day lists were read; a new league reads the coming days again. */
   leagues?: string;
+  /** Results carry their competition (older states read the past days again, faster). */
+  grouped?: boolean;
 }
 
 export interface RobotStatus {
@@ -240,21 +242,29 @@ function teamMatches(st: RobotState, team: string, now: number): HistMatch[] {
     .sort((x, y) => y.t - x.t);
 }
 
-/** Players likely to play, with their share of the team's goals when they play. */
+/**
+ * Players likely to play, with their expected share of the team's goals. A player's share per
+ * appearance starts near 1 % and needs real goals to grow (a defender's one lucky goal, or a
+ * reserve goalkeeper's single game, does not make him a likely scorer), and is scaled by how often
+ * he played in the team's last six matches.
+ */
 export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: number, minMatches = 1): Player[] {
   const ms = teamMatches(st, team, now).filter((m) => m.st?.p.length);
   if (ms.length < minMatches) return [];
+  const last = ms.slice(0, 6);
   const recent = new Set<string>();
   for (const m of ms.slice(0, 3)) for (const [id, s] of m.st!.p) if ((s === 0 ? m.h : m.a) === team) recent.add(id);
-  const agg = new Map<string, { g: number; G: number; n: number; b: number; bn: number }>();
+  const agg = new Map<string, { g: number; G: number; n: number; b: number; bn: number; lately: number }>();
   for (const m of ms) {
     const teamGoals = m.h === team ? m.hg : m.ag;
+    const isLast = last.includes(m);
     for (const [id, s, g, b] of m.st!.p) {
       if ((s === 0 ? m.h : m.a) !== team) continue;
-      const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0 };
+      const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0, lately: 0 };
       a.g += g;
       a.G += teamGoals;
       a.n++;
+      if (isLast) a.lately++;
       if (b !== undefined) {
         a.b += b;
         a.bn++;
@@ -262,16 +272,23 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
       agg.set(id, a);
     }
   }
-  return [...agg.entries()]
+  const PRIOR_GOALS = 6,
+    PRIOR_SHARE = 0.01;
+  let list = [...agg.entries()]
     .filter(([id]) => recent.has(id) && st.names[id])
     .map(([id, a]) => ({
       id,
       name: st.names[id],
       team: side,
-      share: r4((a.g + 0.2) / (a.G + 4)),
+      share: ((a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * (a.lately / last.length),
       // cards per appearance, pulled towards a typical 0.15 while there are few matches
       ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
-    }))
+    }));
+  // the listed players cannot score more than the team (own goals and others make up the rest)
+  const total = list.reduce((x, p) => x + p.share, 0);
+  if (total > 0.92) list = list.map((p) => ({ ...p, share: (p.share * 0.92) / total }));
+  return list
+    .map((p) => ({ ...p, share: r4(p.share) }))
     .filter((p) => p.share >= 0.03 || (p.card ?? 0) >= 0.12)
     .sort((x, y) => y.share - x.share)
     .slice(0, 16);
@@ -671,10 +688,17 @@ export async function runRobot(opts: {
     }
     const today = Date.parse(new Date(now).toISOString().slice(0, 10));
     if (now - (ls.days[lsDay(today - D)] ?? 0) > 3 * H) days.add(today - D); // late results of yesterday
+    // results stored before their competition was kept: read the past year again
+    if (!ls.grouped) {
+      for (const k of Object.keys(ls.days)) if (k < lsDay(today - D)) delete ls.days[k];
+      ls.back = undefined;
+      ls.grouped = true;
+    }
     let back = ls.back ?? today - D;
-    for (let i = 0; i < 20 && back > today - RATING_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
+    const catchUp = back > today - (RATING_DAYS - 2) * D; // the past year is still being read
+    for (let i = 0; i < (catchUp ? 50 : 20) && back > today - RATING_DAYS * D; i++, back -= D) if (!ls.days[lsDay(back)]) days.add(back);
     ls.back = back;
-    for (const d0 of [...days].sort((a, b) => b - a).slice(0, 32)) {
+    for (const d0 of [...days].sort((a, b) => b - a).slice(0, catchUp ? 64 : 32)) {
       const j = await json(lsDayUrl(d0));
       const events = parseLsDay(j);
       Object.assign(res, parseLsResults(j));
@@ -1073,12 +1097,13 @@ export async function runRobot(opts: {
   } as unknown as RobotState;
   // the same from LiveScore's year of results: covered leagues, other top divisions and the
   // European cups, which put teams from different countries on one scale (Champions League)
-  const lsRatings = fitRatings(
-    Object.values(st.ls?.res ?? {})
-      .filter((r) => now - r[0] < HISTORY_MS)
-      .map((r) => ({ h: `lst:${r[1]}`, a: `lst:${r[2]}`, hg: r[3], ag: r[4], t: r[0] })),
-    now,
-  );
+  const lsRows = Object.values(st.ls?.res ?? {})
+    .filter((r) => now - r[0] < 365 * D)
+    .map((r) => ({ h: `lst:${r[1]}`, a: `lst:${r[2]}`, hg: r[3], ag: r[4], t: r[0], g: r[5] && r[5] !== 'cup' ? r[5] : undefined }));
+  const lsRatings = fitRatings(lsRows, now, { halfLifeDays: 240, prior: 5, leaguePrior: true });
+  const lsLeague = latestLeague(lsRows);
+  // each football-data team's current division (for cup matches)
+  const fdDiv = latestLeague(fdHist.filter((m) => now - m.t < 400 * D).map((m) => ({ h: `fd:${m.h}`, a: `fd:${m.a}`, t: m.t, g: m.dv })));
   // national teams: the public list plus the newest results seen here (by day and teams)
   const natList = [...(st.nations?.res ?? [])];
   const natSeen = new Set(natList.map((r) => `${utcDay(r[0])}|${r[1]}|${r[2]}`));
@@ -1111,7 +1136,9 @@ export async function runRobot(opts: {
         kind === 'intl'
           ? ((x) => x && tameNations(x, natRatings.home))(expectedGoals(natRatings, `nat:${nationKey(f.home.name)}`, `nat:${nationKey(f.away.name)}`, 4))
           : kind === 'cup'
-          ? (lsXg ?? expectedGoals(ratings, f.home.id, f.away.id))
+          ? ((f.ref?.lsH && f.ref?.lsA
+              ? cupExpectedGoals(lsRatings, lsLeague, fdRatings, fdDiv, { ls: `lst:${f.ref.lsH}`, fd: fdH ? `fd:${fdH}` : undefined }, { ls: `lst:${f.ref.lsA}`, fd: fdA ? `fd:${fdA}` : undefined })
+              : null) ?? expectedGoals(ratings, f.home.id, f.away.id))
           : fdXg && lsXg
             ? { lh: Math.sqrt(fdXg.lh * lsXg.lh), la: Math.sqrt(fdXg.la * lsXg.la) }
             : (fdXg ?? lsXg ?? expectedGoals(ratings, f.home.id, f.away.id));

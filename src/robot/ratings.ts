@@ -174,3 +174,78 @@ export function matchStrength(m: StrengthInput, shots: Map<string, number>): { h
   const w = parts.reduce((a, p) => a + p[2], 0);
   return { hg: parts.reduce((a, p) => a + p[0] * p[2], 0) / w, ag: parts.reduce((a, p) => a + p[1] * p[2], 0) / w };
 }
+
+/** LiveScore league of a result (lsGroup) → football-data.co.uk division. */
+export const LS_GROUP_DIV: Record<string, string> = {
+  'england/premier-league': 'E0',
+  'england/championship': 'E1',
+  'spain/laliga': 'SP1',
+  'italy/serie-a': 'I1',
+  'germany/bundesliga': 'D1',
+  'france/ligue-1': 'F1',
+  'holland/eredivisie': 'N1',
+  'portugal/primeira-liga': 'P1',
+  belgium: 'B1',
+  'scotland/scotland-premiership': 'SC0',
+  'turkey/super-lig': 'T1',
+  'norway/eliteserien': 'NOR',
+};
+
+/** Each team's latest league in a list of results. */
+export function latestLeague(rows: { h: string; a: string; t: number; g?: string }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of [...rows].sort((x, y) => x.t - y.t))
+    if (r.g) {
+      out.set(r.h, r.g);
+      out.set(r.a, r.g);
+    }
+  return out;
+}
+
+const levelOf = (m: Map<string, number>, teams: string[]) => {
+  const list = teams.filter((t) => m.has(t));
+  return list.length ? Math.exp(list.reduce((s, t) => s + Math.log(m.get(t)!), 0) / list.length) : 1;
+};
+
+export interface CupSide {
+  /** Team key in the cross-league ratings (LiveScore). */
+  ls: string;
+  /** Team key in the league ratings (football-data.co.uk), if linked. */
+  fd?: string;
+}
+
+/**
+ * Expected goals for a match between teams from different leagues. The cross-league ratings
+ * (LiveScore: league and European cup results) set each league's level; within its league, a
+ * team's strength is half from those and half from the league ratings (football-data.co.uk: two
+ * seasons, shots on target). The gap between the teams is then narrowed by 15 %, because such
+ * ratings rest on few matches. Tested on a year of Champions, Europa and Conference League
+ * matches, this predicted results much better than the cross-league ratings alone.
+ */
+export function cupExpectedGoals(
+  cross: Ratings,
+  crossLeague: Map<string, string>,
+  league: Ratings | undefined,
+  leagueDiv: Map<string, string>,
+  home: CupSide,
+  away: CupSide,
+): { lh: number; la: number } | null {
+  if ((cross.n.get(home.ls) ?? 0) < 2.5 || (cross.n.get(away.ls) ?? 0) < 2.5) return null;
+  const members = (m: Map<string, string>, key: string) => [...m].filter(([, g]) => g === key).map(([t]) => t);
+  const side = (s: CupSide, kind: 'att' | 'def') => {
+    const base = cross[kind].get(s.ls) ?? 1;
+    const g = crossLeague.get(s.ls),
+      dv = g ? LS_GROUP_DIV[g] : undefined;
+    if (!league || !s.fd || !dv || leagueDiv.get(s.fd) !== dv || !league[kind].has(s.fd)) return base;
+    const L = levelOf(cross[kind], members(crossLeague, g!)),
+      Lf = levelOf(league[kind], members(leagueDiv, dv));
+    return L * Math.sqrt((league[kind].get(s.fd)! / Lf) * (base / L));
+  };
+  const ch = cross.mu * cross.home,
+    ca = cross.mu;
+  const lh = ch * side(home, 'att') * side(away, 'def'),
+    la = ca * side(away, 'att') * side(home, 'def');
+  const DAMP = 0.85;
+  const clamp = (x: number) => Math.min(5, Math.max(0.15, x));
+  return { lh: clamp(ch * Math.pow(lh / ch, DAMP)), la: clamp(ca * Math.pow(la / ca, DAMP)) };
+}

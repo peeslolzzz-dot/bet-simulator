@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectedGoals, fitRatings, matchStrength, shotValue, type ResultRow } from './ratings';
+import { cupExpectedGoals, expectedGoals, fitRatings, latestLeague, matchStrength, shotValue, type ResultRow } from './ratings';
 
 const D = 86_400_000;
 
@@ -42,5 +42,29 @@ describe('league level for teams with few games', () => {
     expect(avg(byLeague, top)).toBeGreaterThan(avg(byLeague, low));
     expect(byLeague.att.get('NEW')!).toBeGreaterThan(flat.att.get('NEW')!);
     expect(expectedGoals(byLeague, 'NEW', 'B', 0)).not.toBeNull();
+  });
+});
+
+describe('cup matches between leagues', () => {
+  const now = Date.UTC(2026, 11, 1);
+  // league A is stronger: its teams win the cup games against league B
+  const rows: ResultRow[] = [];
+  const A = ['a1', 'a2', 'a3', 'a4'],
+    B = ['b1', 'b2', 'b3', 'b4'];
+  for (let k = 0; k < 6; k++)
+    for (const [L, g] of [[A, 'A'], [B, 'B']] as const)
+      for (const h of L) for (const a of L) if (h !== a) rows.push({ h, a, hg: h.endsWith('1') ? 3 : 1, ag: 1, t: now - (k * 20 + 5) * D, g });
+  for (const h of A) for (const a of B) rows.push({ h, a, hg: 2, ag: 0, t: now - 10 * D });
+  const cross = fitRatings(rows, now, { leaguePrior: true });
+  const leagues = latestLeague(rows);
+  it('prices a match without league ratings from the cross-league ones, gap narrowed', () => {
+    const plain = expectedGoals(cross, 'a1', 'b4', 0)!;
+    const cup = cupExpectedGoals(cross, leagues, undefined, new Map(), { ls: 'a1' }, { ls: 'b4' })!;
+    expect(cup.lh).toBeLessThan(plain.lh);
+    expect(cup.la).toBeGreaterThan(plain.la);
+    expect(cup.lh).toBeGreaterThan(cup.la);
+  });
+  it('refuses teams without enough games', () => {
+    expect(cupExpectedGoals(cross, leagues, undefined, new Map(), { ls: 'a1' }, { ls: 'nobody' })).toBeNull();
   });
 });

@@ -116,7 +116,7 @@ const RATING_STAGE = new RegExp(
       'england/championship',
       'france/ligue-1',
       'portugal/primeira-liga',
-      'netherlands/eredivisie',
+      'holland/eredivisie',
       'belgium/belgian-pro-league.*',
       'scotland/scotland-premiership',
       'turkey/super-lig',

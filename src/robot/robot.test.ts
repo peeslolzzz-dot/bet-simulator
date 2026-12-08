@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { devig, HOUSE_EDGE } from '../core/markets';
 import { nameSim, parseEvent } from './espn';
-import { runRobot, type ApiGet, type EspnGet } from './robot';
+import { emptyState, runRobot, teamPlayers, type ApiGet, type EspnGet, type HistMatch, type RobotState } from './robot';
 
 const H = 3600_000;
 const D = 24 * H;
@@ -283,5 +283,30 @@ describe('data robot', () => {
     const f2 = r2.data.fixtures.find((x) => x.id === 'es:e1')!;
     expect(f2.selections.find((s) => s.key === '1X2:H')?.src).toBe('model');
     expect(f2.h2h?.length).toBe(1);
+  });
+});
+
+describe('goalscorer shares', () => {
+  const now = Date.UTC(2026, 11, 8);
+  const D = 86_400_000;
+  // ten matches: the striker scores in most, the reserve keeper played once
+  const matches: Record<string, HistMatch> = {};
+  for (let i = 0; i < 10; i++)
+    matches[`m${i}`] = {
+      lg: 'x',
+      t: now - (i + 1) * 4 * D,
+      h: 'T',
+      a: `O${i}`,
+      hg: 2,
+      ag: 0,
+      st: { p: [['striker', 0, i < 8 ? 1 : 0], ['mid', 0, i === 0 ? 1 : 0], ...(i === 0 ? [['keeper2', 0, 0] as [string, 0, number]] : [])] },
+    };
+  const st = { ...emptyState(now), matches, names: { striker: 'Striker', mid: 'Mid', keeper2: 'Keeper' } } as RobotState;
+  it('gives the scorer a big share, a one-goal player a small one, a one-game reserve none', () => {
+    const list = teamPlayers(st, 'T', 'H', now);
+    const share = (id: string) => list.find((p) => p.id === id)?.share ?? 0;
+    expect(share('striker')).toBeGreaterThan(0.25);
+    expect(share('mid')).toBeLessThan(0.1);
+    expect(share('keeper2')).toBe(0);
   });
 });
