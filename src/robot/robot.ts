@@ -74,7 +74,7 @@ export interface HistMatch {
     // players who played: id, 0 = home / 1 = away, goals, booked (when known), assists (when `a`),
     // shots and shots on target (when `s`)
     p: PlayerRow[];
-    a?: 1; // assists read
+    a?: 1 | 2; // assists read (2: player positions too)
     s?: 1; // shots per player read
   };
 }
@@ -87,6 +87,8 @@ export interface RobotState {
   histCursor: Record<string, number>;
   matches: Record<string, HistMatch>;
   names: Record<string, string>;
+  /** Player positions from LiveScore's line-ups: 1 goalkeeper, 2 defender, 3 midfielder, 4 forward. */
+  pos?: Record<string, number>;
   /** Which way of asking the feed for a date range works (index into SB_MODES). */
   sbMode?: number;
   /** LiveScore: matches waiting for their details, and how far back the history goes. */
@@ -256,6 +258,49 @@ function teamMatches(st: RobotState, team: string, now: number): HistMatch[] {
     .sort((x, y) => y.t - x.t);
 }
 
+/** Averages per position (0 = unknown, 1 goalkeeper … 4 forward) over every stored player match. */
+export interface PositionRates {
+  assist: number[]; // share of the team's goals set up, when playing
+  saved: number[]; // saved shots per appearance (not goals)
+  missed: number[]; // shots off target or blocked per appearance
+}
+const positionCache = new WeakMap<RobotState, PositionRates>();
+export function positionRates(st: RobotState): PositionRates {
+  const hit = positionCache.get(st);
+  if (hit) return hit;
+  const z = () => [0, 0, 0, 0, 0];
+  const as = z(),
+    ag = z(),
+    so = z(),
+    sh = z(),
+    sn = z();
+  for (const m of Object.values(st.matches)) {
+    if (!m.st?.p.length) continue;
+    for (const [id, side, g, , a, shots, on] of m.st.p) {
+      const k = st.pos?.[id] ?? 0;
+      for (const i of k ? [k, 0] : [0]) {
+        if (m.st.a && a !== undefined) {
+          as[i] += a;
+          ag[i] += side === 0 ? m.hg : m.ag;
+        }
+        if (m.st.s && shots !== undefined && on !== undefined) {
+          so[i] += Math.min(on - Math.min(g, on), 4);
+          sh[i] += Math.min(shots - on, 5);
+          sn[i]++;
+        }
+      }
+    }
+  }
+  // a position with little data takes the average player's (and that, typical values)
+  const rate = (x: number[], n: number[], min: number, fallback: number) => {
+    const all = n[0] >= min ? x[0] / n[0] : fallback;
+    return x.map((v, i) => (n[i] >= min ? v / n[i] : all));
+  };
+  const out = { assist: rate(as, ag, 60, 0.05), saved: rate(so, sn, 150, 0.2), missed: rate(sh, sn, 150, 0.6) };
+  positionCache.set(st, out);
+  return out;
+}
+
 /**
  * Players likely to play, with their expected share of the team's goals. A player's share per
  * appearance starts near 1 % and needs real goals to grow (a defender's one lucky goal, or a
@@ -321,11 +366,13 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     PRIOR_SHARE = 0.01;
   // assists and shots need a few matches of the team, and of the player, with them read
   const assistsKnown = withAssists >= 6 && teamGoalsA >= 5;
+  const pr = positionRates(st);
   const shotsKnown = withShots >= 5;
   let list = [...agg.entries()]
     .filter(([id]) => recent.has(id) && st.names[id])
     .map(([id, a]) => {
       const plays = Math.max(a.lately / last.length, (inLast3.get(id) ?? 0) / Math.min(3, ms.length));
+      const pos = st.pos?.[id] ?? 0;
       return {
         id,
         name: st.names[id],
@@ -335,12 +382,12 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
         plays,
         // share of the team's goals he sets up when he plays (a bet on a player who does not play
-        // is void), pulled towards 5 % as if over 10 more goals: fitted on LiveScore's history
-        ...(assistsKnown && a.an >= 3 ? { assist: (a.as + 0.05 * 10) / (a.AG + 10) } : {}),
+        // is void), pulled towards his position's average as if over 10 more goals
+        ...(assistsKnown && a.an >= 3 ? { assist: (a.as + pr.assist[pos] * 10) / (a.AG + 10) } : {}),
         // shots per appearance that are not goals (`so`: saved, `sh`: off target or blocked),
-        // pulled towards the average player's 0.2 and 0.6 as if over 3 more matches; × 1.15, which
-        // matched the shots that followed best (recent matches undercount the regulars)
-        ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.15 * (a.so + 0.2 * 3)) / (a.sn + 3)), missed: r4((1.15 * (a.sh + 0.6 * 3)) / (a.sn + 3)) } : {}),
+        // pulled towards his position's average as if over 3 more matches; × 1.15, which matched
+        // the shots that followed best (recent matches undercount the regulars)
+        ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.15 * (a.so + pr.saved[pos] * 3)) / (a.sn + 3)), missed: r4((1.15 * (a.sh + pr.missed[pos] * 3)) / (a.sn + 3)) } : {}),
       };
     });
   // the players likely to play score 90 % of the team's goals (own goals and late substitutes the
@@ -836,6 +883,7 @@ export async function runRobot(opts: {
       const ok = det.score.home === q.hg && det.score.away === q.ag;
       if (!ok) log(`LiveScore ${id}: goal list ${det.score.home}-${det.score.away} differs from the result ${q.hg}-${q.ag}`);
       for (const [pid, name] of Object.entries(det.names)) if (name) st.names[pid] = name;
+      Object.assign((st.pos ??= {}), det.pos);
       st.matches[`ls:${id}`] = {
         lg: 'ls',
         t: q.t,
@@ -847,7 +895,7 @@ export async function runRobot(opts: {
           ...(det.corners ? { c: [det.corners.home, det.corners.away] as [number, number] } : {}),
           k: [det.cards.home, det.cards.away],
           p: ok ? det.played.map((p) => playerRow(p, det.side[p] ?? 0, det.goals[p] ?? 0, det.booked.includes(p) ? 1 : 0, det.assists[p] ?? 0, det.shots ? (det.shots[p] ?? [0, 0]) : undefined)) : [],
-          ...(ok ? { a: 1 as const } : {}),
+          ...(ok ? { a: 2 as const } : {}),
           ...(ok && det.shots ? { s: 1 as const } : {}),
         },
       };
@@ -879,30 +927,71 @@ export async function runRobot(opts: {
         },
       });
     }
-    // 4. Stored matches read before assists and shots were kept: read again, newest first, with
-    // what is left of this run's budget (the player tables for assists and shots fill up over a
-    // few runs)
-    let reread = 0;
-    const older = Object.entries(st.matches)
-      .filter(([k, m]) => k.startsWith('ls:') && m.st?.p.length && !m.st.a && now - m.t < 120 * D)
-      .sort((a, b) => b[1].t - a[1].t);
-    for (const [k, m] of older.slice(0, Math.max(20, 60 - details))) {
-      const id = k.slice(3);
-      const det = parseLsDetails(await json(lsUrl('incidents', id)), await json(lsUrl('lineups', id)), await json(lsUrl('statistics', id)));
-      reread++;
-      if (!det || det.score.home !== m.hg || det.score.away !== m.ag) {
-        m.st!.a = 1; // nothing better to read: keep the match as it is
-        continue;
+    // 4. Player history: stored matches read before assists, shots and positions were kept are
+    // read again, then up to a season of matches of every team with a match coming up (from the
+    // results kept for the ratings), newest first, with a budget of match details per run
+    const stored = Object.entries(st.matches)
+      .filter(([k, m]) => k.startsWith('ls:') && m.st?.p.length && (m.st.a ?? 0) < 2 && now - m.t < 300 * D)
+      .sort((a, b) => b[1].t - a[1].t)
+      .map(([k, m]) => ({ id: k.slice(3), t: m.t, hid: m.h.slice(4), aid: m.a.slice(4), hg: m.hg, ag: m.ag }));
+    const PLAYER_SEASON = 34;
+    const coming = new Set<string>();
+    for (const f of fixtures.values())
+      if (f.status === 'scheduled' && f.kickoff > now && f.kickoff < now + 10 * D && f.ref?.lsH && f.ref?.lsA) {
+        coming.add(String(f.ref.lsH));
+        coming.add(String(f.ref.lsA));
       }
-      m.st = {
-        ...m.st!,
-        p: det.played.map((p) => playerRow(p, det.side[p] ?? 0, det.goals[p] ?? 0, det.booked.includes(p) ? 1 : 0, det.assists[p] ?? 0, det.shots ? (det.shots[p] ?? [0, 0]) : undefined)),
-        a: 1,
-        ...(det.shots ? { s: 1 as const } : {}),
-      };
-      for (const [pid, name] of Object.entries(det.names)) if (name) st.names[pid] ??= name;
+    const have = new Map<string, number>();
+    for (const [k, m] of Object.entries(st.matches))
+      if (k.startsWith('ls:') && m.st?.a && now - m.t < 300 * D) for (const t of [m.h, m.a]) have.set(t, (have.get(t) ?? 0) + 1);
+    const deeper: typeof stored = [];
+    const picked = new Set<string>();
+    for (const team of coming) {
+      let room = PLAYER_SEASON - (have.get(`lst:${team}`) ?? 0);
+      if (room <= 0) continue;
+      const past = Object.entries(res)
+        .filter(([id, r]) => (r[1] === team || r[2] === team) && !st.matches[`ls:${id}`] && !picked.has(id) && now - r[0] < 300 * D && now - r[0] > 3 * 3600_000)
+        .sort((x, y) => y[1][0] - x[1][0]);
+      for (const [id, r] of past) {
+        if (room-- <= 0) break;
+        picked.add(id);
+        deeper.push({ id, t: r[0], hid: r[1], aid: r[2], hg: r[3], ag: r[4] });
+      }
     }
-    if (reread) log(`LiveScore: ${reread} stored matches read again for assists and shots; ${Math.max(0, older.length - reread)} to go`);
+    deeper.sort((a, b) => b.t - a.t);
+    const work = [...stored, ...deeper].slice(0, Math.max(30, 130 - details));
+    let reread = 0,
+      added = 0;
+    for (const q of work) {
+      const det = parseLsDetails(await json(lsUrl('incidents', q.id)), await json(lsUrl('lineups', q.id)), await json(lsUrl('statistics', q.id)));
+      const key = `ls:${q.id}`;
+      const old = st.matches[key];
+      if (old) reread++;
+      else added++;
+      const ok = !!det && det.score.home === q.hg && det.score.away === q.ag;
+      if (det) {
+        for (const [pid, name] of Object.entries(det.names)) if (name) st.names[pid] ??= name;
+        Object.assign((st.pos ??= {}), det.pos);
+      }
+      // nothing better to read (no line-up, or a goal list that does not add up): keep what there is
+      st.matches[key] = {
+        lg: 'ls',
+        t: q.t,
+        h: `lst:${q.hid}`,
+        a: `lst:${q.aid}`,
+        hg: q.hg,
+        ag: q.ag,
+        st: {
+          ...(old?.st ?? { p: [] }),
+          ...(det?.corners ? { c: [det.corners.home, det.corners.away] as [number, number] } : {}),
+          ...(det ? { k: [det.cards.home, det.cards.away] as [number, number] } : {}),
+          ...(ok ? { p: det!.played.map((p) => playerRow(p, det!.side[p] ?? 0, det!.goals[p] ?? 0, det!.booked.includes(p) ? 1 : 0, det!.assists[p] ?? 0, det!.shots ? (det!.shots[p] ?? [0, 0]) : undefined)) } : {}),
+          ...(ok && det!.shots ? { s: 1 as const } : {}),
+          a: 2,
+        },
+      };
+    }
+    if (reread + added) log(`LiveScore player history: ${reread} stored matches read again, ${added} older ones added; ${Math.max(0, stored.length + deeper.length - work.length)} to go`);
     log(`LiveScore: ${created} new fixtures, ${Object.keys(res).length} results for the ratings`);
     log(`LiveScore: ${lists} day lists, ${linked} fixtures linked, ${boards} scoreboards, ${details} match details, ${results} new results; ${Object.keys(ls.queue).length} matches waiting`);
   }

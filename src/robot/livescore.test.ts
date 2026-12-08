@@ -184,7 +184,7 @@ describe('LiveScore parsing', () => {
 
 describe('LiveScore assists and shots', () => {
   it('reads assists listed with their goal, and shots per player from the shot map', () => {
-    const ps = (n: number) => Array.from({ length: 11 }, (_, i) => ({ Aid: `${n}${i}`, Pid: `${n}${i}`, Ln: `P${n}${i}`, Fp: `${i}:1` }));
+    const ps = (n: number) => Array.from({ length: 11 }, (_, i) => ({ Aid: `${n}${i}`, Pid: `${n}${i}`, Ln: `P${n}${i}`, Fp: `${i}:1`, Pon: i === 0 ? 'Goalkeeper' : i < 5 ? 'Defender' : i < 9 ? 'Midfielder' : 'Forward' }));
     const lu = { Lu: [{ Tnb: 1, Ps: ps(1) }, { Tnb: 2, Ps: ps(2) }] };
     const inc = {
       Incs: {
@@ -206,6 +206,7 @@ describe('LiveScore assists and shots', () => {
     const d = parseLsDetails(inc, lu, sta)!;
     expect(d.score).toEqual({ home: 1, away: 1 });
     expect(d.assists).toEqual({ 'ls:27': 1 }); // a penalty has no assist
+    expect([d.pos['ls:10'], d.pos['ls:13'], d.pos['ls:27'], d.pos['ls:19']]).toEqual([1, 2, 3, 4]);
     expect(d.shots).toEqual({ 'ls:24': [3, 2], 'ls:27': [1, 1], 'ls:19': [1, 1], 'ls:18': [1, 0] });
     expect(evaluateProp('PS:ST2:ls:24', d)).toBe('W');
     expect(evaluateProp('PS:GA:ls:24', d)).toBe('L');

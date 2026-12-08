@@ -216,6 +216,8 @@ export interface LsDetails {
   assists: Record<string, number>;
   /** Shots and shots on target (goals included) in the 90 minutes per player id, when LiveScore has its shot map. */
   shots?: Record<string, [number, number]>;
+  /** Position of every player in the line-ups (bench too): 1 goalkeeper, 2 defender, 3 midfielder, 4 forward. */
+  pos: Record<string, 1 | 2 | 3 | 4>;
   /** 0 = home, 1 = away, for every player who played. */
   side: Record<string, 0 | 1>;
   names: Record<string, string>;
@@ -313,6 +315,15 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
     if (name && !names[id]) names[id] = name;
   };
   starters.forEach((list, s) => list.forEach((p: any) => add(resolve(p, s as 0 | 1), s as 0 | 1, fullName(p))));
+  const pos: Record<string, 1 | 2 | 3 | 4> = {};
+  const POS: Record<string, 1 | 2 | 3 | 4> = { goalkeeper: 1, defender: 2, midfielder: 3, forward: 4 };
+  teams.forEach((t, s) => {
+    for (const p of t.Ps ?? []) {
+      const k = POS[String(p?.Pon ?? '').toLowerCase()];
+      const id = k ? resolve(p, s as 0 | 1) : undefined;
+      if (id && k) pos[id] = k;
+    }
+  });
   for (const x of subs) if (x?.ID && (x.Nm === 1 || x.Nm === 2)) add(pid(x.ID), (x.Nm - 1) as 0 | 1, fullName(x));
 
   const goals: Record<string, number> = {};
@@ -391,6 +402,7 @@ export function parseLsDetails(incJson: any, luJson: any, statJson: any): LsDeta
     booked: [...booked],
     assists,
     ...(shots ? { shots } : {}),
+    pos,
     side,
     names,
     timeline,
