@@ -260,6 +260,7 @@ function teamMatches(st: RobotState, team: string, now: number): HistMatch[] {
 
 /** Averages per position (0 = unknown, 1 goalkeeper … 4 forward) over every stored player match. */
 export interface PositionRates {
+  goal: number[]; // share of the team's goals scored, when playing
   assist: number[]; // share of the team's goals set up, when playing
   saved: number[]; // saved shots per appearance (not goals)
   missed: number[]; // shots off target or blocked per appearance
@@ -269,7 +270,9 @@ export function positionRates(st: RobotState): PositionRates {
   const hit = positionCache.get(st);
   if (hit) return hit;
   const z = () => [0, 0, 0, 0, 0];
-  const as = z(),
+  const gs = z(),
+    gg = z(),
+    as = z(),
     ag = z(),
     so = z(),
     sh = z(),
@@ -279,6 +282,8 @@ export function positionRates(st: RobotState): PositionRates {
     for (const [id, side, g, , a, shots, on] of m.st.p) {
       const k = st.pos?.[id] ?? 0;
       for (const i of k ? [k, 0] : [0]) {
+        gs[i] += g;
+        gg[i] += side === 0 ? m.hg : m.ag;
         if (m.st.a && a !== undefined) {
           as[i] += a;
           ag[i] += side === 0 ? m.hg : m.ag;
@@ -296,7 +301,7 @@ export function positionRates(st: RobotState): PositionRates {
     const all = n[0] >= min ? x[0] / n[0] : fallback;
     return x.map((v, i) => (n[i] >= min ? v / n[i] : all));
   };
-  const out = { assist: rate(as, ag, 60, 0.05), saved: rate(so, sn, 150, 0.2), missed: rate(sh, sn, 150, 0.6) };
+  const out = { goal: rate(gs, gg, 60, 0.05), assist: rate(as, ag, 60, 0.05), saved: rate(so, sn, 150, 0.2), missed: rate(sh, sn, 150, 0.6) };
   positionCache.set(st, out);
   return out;
 }
@@ -363,7 +368,8 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     }
   }
   const PRIOR_GOALS = 6,
-    PRIOR_SHARE = 0.01;
+    PRIOR_SHARE = 0.01,
+    GOAL_PRIOR = 20; // team goals' worth of the position's average (fitted on LiveScore's history)
   // assists and shots need a few matches of the team, and of the player, with them read
   const assistsKnown = withAssists >= 6 && teamGoalsA >= 5;
   const pr = positionRates(st);
@@ -377,17 +383,20 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         id,
         name: st.names[id],
         team: side,
-        share: ((a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * plays,
+        // pulled towards his position's average share (a defender's one goal does not make him a
+        // likely scorer; a forward's quiet spell does not make him an unlikely one); without a
+        // known position towards 1 %
+        share: (st.pos?.[id] ? (a.g + pr.goal[pos] * GOAL_PRIOR) / (a.G + GOAL_PRIOR) : (a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * plays,
         // cards per appearance, pulled towards a typical 0.15 while there are few matches
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
         plays,
         // share of the team's goals he sets up when he plays (a bet on a player who does not play
-        // is void), pulled towards his position's average as if over 10 more goals
-        ...(assistsKnown && a.an >= 3 ? { assist: (a.as + pr.assist[pos] * 10) / (a.AG + 10) } : {}),
+        // is void), pulled towards his position's average as if over 30 more goals (fitted)
+        ...(assistsKnown && a.an >= 3 ? { assist: (a.as + pr.assist[pos] * 30) / (a.AG + 30) } : {}),
         // shots per appearance that are not goals (`so`: saved, `sh`: off target or blocked),
-        // pulled towards his position's average as if over 3 more matches; × 1.15, which matched
-        // the shots that followed best (recent matches undercount the regulars)
-        ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.15 * (a.so + pr.saved[pos] * 3)) / (a.sn + 3)), missed: r4((1.15 * (a.sh + pr.missed[pos] * 3)) / (a.sn + 3)) } : {}),
+        // pulled towards his position's average as if over 5 more matches; × 1.1, which matched
+        // the shots that followed best (the capped one-off matches undercount the big shooters)
+        ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.1 * (a.so + pr.saved[pos] * 5)) / (a.sn + 5)), missed: r4((1.1 * (a.sh + pr.missed[pos] * 5)) / (a.sn + 5)) } : {}),
       };
     });
   // the players likely to play score 90 % of the team's goals (own goals and late substitutes the

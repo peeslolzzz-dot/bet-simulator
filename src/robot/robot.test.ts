@@ -324,8 +324,9 @@ describe('goalscorer shares', () => {
       };
     const list = teamPlayers({ ...emptyState(now), matches: ms, names: { striker: 'S', mid: 'M', back: 'B' } } as RobotState, 'T', 'H', now);
     const pl = (id: string) => list.find((p) => p.id === id)!;
-    expect(pl('mid').assist!).toBeGreaterThan(0.35);
-    expect(pl('striker').assist!).toBeLessThan(0.05);
+    // a playmaker's assists stand out, pulled towards the average while there are few matches
+    expect(pl('mid').assist!).toBeGreaterThan(0.2);
+    expect(pl('mid').assist!).toBeGreaterThan(3 * pl('striker').assist!);
     // 1 saved shot and 2 off target a match, pulled a little towards a quiet player's
     expect(pl('striker').saved!).toBeGreaterThan(0.7);
     expect(pl('striker').saved!).toBeLessThan(1);
