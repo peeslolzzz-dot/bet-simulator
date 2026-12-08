@@ -11,6 +11,7 @@ import {
   groupOf,
   keyAH,
   modelSelections,
+  CS_MARGIN,
 } from './markets';
 import { priceBuilder } from './builder';
 import { settleBet } from './settle';
@@ -250,7 +251,7 @@ describe('double chance, correct score and team goals', () => {
     // correct scores carry a bigger margin
     const cs = sels.filter((s) => s.key.startsWith('CS:'));
     expect(cs.length).toBeGreaterThan(15);
-    for (const s of cs) expect(s.odds * s.fair).toBeLessThanOrEqual(1 / 1.18 + 1e-9);
+    for (const s of cs) expect(s.odds * s.fair).toBeLessThanOrEqual(1 / (1 + CS_MARGIN) + 1e-9);
     const tt = devig([get('TT:H:1.5:O').odds, get('TT:H:1.5:U').odds]);
     expect(tt.overround).toBeGreaterThanOrEqual(HOUSE_EDGE);
     expect(groupOf('TT:H:1.5:O')).toBe(groupOf('TT:H:1.5:U'));

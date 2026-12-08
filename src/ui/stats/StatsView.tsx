@@ -1,4 +1,5 @@
 import { BarChart3 } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import {
   Area,
@@ -34,6 +35,8 @@ import {
   type PeriodUnit,
 } from '../../core/stats';
 import type { Bet, LedgerEntry } from '../../core/types';
+import { kvGet } from '../../data/db';
+import type { FeedInfo } from '../../data/robotFeed';
 import { useI18n } from '../../i18n';
 import type { TKey } from '../../i18n/en';
 import { Card, Empty, Segmented, Select, Stat, cx } from '../kit';
@@ -308,7 +311,28 @@ export function StatsView({ bets, ledger, now }: { bets: Bet[]; ledger: LedgerEn
           </Card>
         </>
       )}
+      <OddsAccuracy />
     </div>
+  );
+}
+
+/** How the robot's odds did on finished matches (published with the match data). */
+function OddsAccuracy() {
+  const { t, f } = useI18n();
+  const info = useLiveQuery(() => kvGet<FeedInfo>('robot:info'), []);
+  const a = info?.status?.accuracy;
+  if (!a) return null;
+  return (
+    <Card title={t('acc.title')}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+          <Stat label={t('acc.matches')} value={String(a.n)} sub={t('acc.days', { n: a.days })} />
+          <Stat label={t('acc.favWon')} value={f.pct0(a.won / a.n)} sub={t('acc.oddsSaid', { p: f.pct0(a.expected / a.n) })} />
+          <Stat label={t('acc.draws')} value={f.pct0(a.draws / a.n)} sub={t('acc.oddsSaid', { p: f.pct0(a.drawsExpected / a.n) })} />
+        </div>
+        <p className="text-xs text-muted">{t('acc.hint')}</p>
+      </div>
+    </Card>
   );
 }
 

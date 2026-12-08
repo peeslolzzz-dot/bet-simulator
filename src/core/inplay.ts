@@ -13,7 +13,7 @@ import { matrixSelections, OU_LINES } from './markets';
 import { MAX_GOALS, poissonPmf, type ScoreMatrix } from './model';
 import type { Fixture, LiveInfo, ModelParams, Selection } from './types';
 
-export const INPLAY_MARGIN = 0.07;
+export const INPLAY_MARGIN = 0.04;
 /** No more in-play predictions from this minute. */
 export const INPLAY_CLOSE_MINUTE = 85;
 /** Live data older than this suspends the prices. */

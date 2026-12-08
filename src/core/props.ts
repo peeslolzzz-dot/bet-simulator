@@ -22,7 +22,7 @@ export type ScKind = 'ANY' | 'FIRST' | '2' | '3';
 export const SC_KINDS: ScKind[] = ['ANY', 'FIRST', '2', '3'];
 
 /** Margin per market family (at least the house edge). */
-export const PROP_MARGIN = { SC: 0.12, PC: 0.12, COR: 0.08, CRD: 0.08 } as const;
+export const PROP_MARGIN = { SC: 0.07, PC: 0.07, COR: 0.05, CRD: 0.05 } as const;
 export const CORNER_LINES = [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5];
 export const CARD_LINES = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
 /** Maximum odds offered on a goalscorer selection. */

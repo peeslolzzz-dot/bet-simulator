@@ -52,6 +52,7 @@ export interface FdMatch {
   ax?: number;
   c?: [number, number]; // corners
   k?: [number, number]; // cards (yellow + red)
+  s?: [number, number]; // shots on target
 }
 
 export interface FdUpcoming {
@@ -62,10 +63,15 @@ export interface FdUpcoming {
   priced: Priced;
 }
 
+/** Days of results kept: two past seasons and the current one, for the team ratings. */
+const KEEP_DAYS = 760;
+
 export interface OpenState {
   fd: Record<string, FdMatch>;
   /** Season files already loaded once ("E0:2526"); past seasons are not downloaded again. */
   seasons: string[];
+  /** Set once past seasons were loaded with shots on target (older states are loaded again). */
+  shots?: boolean;
   norAt?: number;
   /** Last download of the current season's result files. */
   resultsAt?: number;
@@ -376,6 +382,9 @@ export function parseFdResults(text: string, dv: string): FdMatch[] {
     const hy = num(r.HY),
       ay = num(r.AY);
     if (hy !== undefined && ay !== undefined) m.k = [hy + (num(r.HR) ?? 0), ay + (num(r.AR) ?? 0)];
+    const hst = num(r.HST),
+      ast = num(r.AST);
+    if (hst !== undefined && ast !== undefined) m.s = [hst, ast];
     out.push(m);
   }
   return out;
@@ -555,12 +564,16 @@ export async function loadOpenData(http: HttpGet, state: OpenState, now: number,
   const add = (m: FdMatch) => {
     state.fd[fdMatchId(m)] = m;
   };
-  const cur = seasonCode(now),
-    prevS = seasonCode(now, 1);
+  const cur = seasonCode(now);
+  // past seasons stored before shots on target were read: load them once more
+  if (!state.shots) {
+    state.seasons = [];
+    state.shots = true;
+  }
   let resultsOk = 0;
   const readCurrent = now - (state.resultsAt ?? 0) > (resultsDue ? 2 : 6) * H - 10 * 60_000;
   for (const { dv } of FD_DIVS) {
-    for (const s of [prevS, cur]) {
+    for (const s of [seasonCode(now, 2), seasonCode(now, 1), cur]) {
       const tag = `${dv}:${s}`;
       if (s !== cur && state.seasons.includes(tag)) continue;
       if (s === cur && !readCurrent) continue;
@@ -578,14 +591,14 @@ export async function loadOpenData(http: HttpGet, state: OpenState, now: number,
   // Norway: one big file with every season; twice a day is plenty
   if (now - (state.norAt ?? 0) > (resultsDue ? 6 : 11) * H) {
     try {
-      const rows = parseFdResults(await http(`${FD}/new/NOR.csv`), 'NOR').filter((m) => now - m.t < 400 * D);
+      const rows = parseFdResults(await http(`${FD}/new/NOR.csv`), 'NOR').filter((m) => now - m.t < KEEP_DAYS * D);
       rows.forEach(add);
       state.norAt = now;
     } catch (e: any) {
       log(`football-data NOR: ${e?.message ?? e}`);
     }
   }
-  for (const [id, m] of Object.entries(state.fd)) if (now - m.t > 400 * D) delete state.fd[id];
+  for (const [id, m] of Object.entries(state.fd)) if (now - m.t > KEEP_DAYS * D) delete state.fd[id];
 
   const teams = new Map<string, Set<string>>();
   for (const m of Object.values(state.fd)) {

@@ -10,6 +10,8 @@ export interface ResultRow {
   t: number;
   /** Played at a neutral ground: no home advantage. */
   n?: boolean;
+  /** League of the match; with `leaguePrior`, a team with few games is pulled towards its league's level. */
+  g?: string;
 }
 
 export interface Ratings {
@@ -27,9 +29,17 @@ const PRIOR = 4; // pseudo-matches of an average team
  * National teams play about ten matches a year, so their ratings use a longer memory
  * (`halfLifeDays`) and a lighter pull towards average (`prior`).
  */
-export function fitRatings(rows: ResultRow[], now: number, opt: { halfLifeDays?: number; prior?: number } = {}): Ratings {
+export function fitRatings(rows: ResultRow[], now: number, opt: { halfLifeDays?: number; prior?: number; leaguePrior?: boolean } = {}): Ratings {
   const HALF_LIFE = opt.halfLifeDays ?? HALF_LIFE_DAYS;
   const PRIOR_N = opt.prior ?? PRIOR;
+  // each team's latest league (a promoted team starts from the level of its new league)
+  const leagueOf = new Map<string, string>();
+  if (opt.leaguePrior)
+    for (const r of [...rows].sort((x, y) => x.t - y.t))
+      if (r.g) {
+        leagueOf.set(r.h, r.g);
+        leagueOf.set(r.a, r.g);
+      }
   const teams = new Set<string>();
   for (const r of rows) teams.add(r.h).add(r.a);
   const att = new Map<string, number>(),
@@ -87,9 +97,21 @@ export function fitRatings(rows: ResultRow[], now: number, opt: { halfLifeDays?:
       hE += wi * eH;
       aE += wi * eA;
     });
+    // the level each team is pulled towards: average, or its league's average
+    const level = new Map<string, [number, number, number]>();
+    for (const [t, g] of leagueOf) {
+      const x = level.get(g) ?? [0, 0, 0];
+      x[0] += Math.log(att.get(t)!);
+      x[1] += Math.log(def.get(t)!);
+      x[2]++;
+      level.set(g, x);
+    }
     for (const t of teams) {
-      att.set(t, (gf.get(t)! + PRIOR_N * mu) / (ef.get(t)! + PRIOR_N * mu));
-      def.set(t, (ga.get(t)! + PRIOR_N * mu) / (ea.get(t)! + PRIOR_N * mu));
+      const x = level.get(leagueOf.get(t) ?? '');
+      const pa = x ? Math.exp(x[0] / x[2]) : 1,
+        pd = x ? Math.exp(x[1] / x[2]) : 1;
+      att.set(t, (gf.get(t)! + PRIOR_N * mu * pa) / (ef.get(t)! + PRIOR_N * mu));
+      def.set(t, (ga.get(t)! + PRIOR_N * mu * pd) / (ea.get(t)! + PRIOR_N * mu));
     }
     // only att × def is identified: keep both averaging 1 and let mu carry the scoring level
     for (const m of [att, def]) {
@@ -111,4 +133,44 @@ export function expectedGoals(r: Ratings, home: string, away: string, minGames =
   const lh = r.mu * r.home * (r.att.get(home) ?? 1) * (r.def.get(away) ?? 1);
   const la = r.mu * (r.att.get(away) ?? 1) * (r.def.get(home) ?? 1);
   return { lh: Math.min(5, Math.max(0.15, lh)), la: Math.min(5, Math.max(0.15, la)) };
+}
+
+/** A finished match as football-data.co.uk lists it (the fields the ratings use). */
+export interface StrengthInput {
+  dv: string;
+  hg: number;
+  ag: number;
+  hx?: number;
+  ax?: number;
+  s?: [number, number];
+}
+
+/** Goals per shot on target in each league. */
+export function shotValue(list: StrengthInput[]): Map<string, number> {
+  const sum = new Map<string, [number, number]>();
+  for (const m of list) {
+    if (!m.s) continue;
+    const x = sum.get(m.dv) ?? [0, 0];
+    x[0] += m.hg + m.ag;
+    x[1] += m.s[0] + m.s[1];
+    sum.set(m.dv, x);
+  }
+  const out = new Map<string, number>();
+  for (const [dv, [g, s]] of sum) if (s > 200) out.set(dv, g / s);
+  return out;
+}
+
+/**
+ * How well each side played: goals blended with shots on target (at the league's rate) and
+ * expected goals when known. Goals alone carry a lot of luck.
+ */
+export function matchStrength(m: StrengthInput, shots: Map<string, number>): { hg: number; ag: number } {
+  const k = m.s ? shots.get(m.dv) : undefined;
+  const xg = m.hx !== undefined && m.ax !== undefined;
+  // goals and shots half each; with expected goals: goals 40 %, shots 30 %, expected goals 30 %
+  const parts: [number, number, number][] = [[m.hg, m.ag, k !== undefined && xg ? 0.4 : 0.5]];
+  if (k !== undefined) parts.push([k * m.s![0], k * m.s![1], xg ? 0.3 : 0.5]);
+  if (xg) parts.push([m.hx!, m.ax!, k !== undefined ? 0.3 : 0.5]);
+  const w = parts.reduce((a, p) => a + p[2], 0);
+  return { hg: parts.reduce((a, p) => a + p[0] * p[2], 0) / w, ag: parts.reduce((a, p) => a + p[1] * p[2], 0) / w };
 }

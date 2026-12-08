@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { priceBuilder } from './builder';
-import { devig } from './markets';
+import { HOUSE_EDGE, devig } from './markets';
 import { mostProbs, overProbPois, propProb, propSelections, evaluateProp, keySC } from './props';
 import { settleBet } from './settle';
 import { buildLeg } from './slipcalc';
@@ -55,9 +55,9 @@ describe('player and stat markets', () => {
     const over = sels.filter((s) => s.key.startsWith('COR:') && !s.key.includes('MOST'));
     expect(over.length).toBeGreaterThan(4);
     const pair = ['COR:9.5:O', 'COR:9.5:U'].map((k) => sels.find((s) => s.key === k)!.odds);
-    expect(devig(pair).overround).toBeGreaterThan(0.07);
+    expect(devig(pair).overround).toBeGreaterThan(HOUSE_EDGE + 0.01);
     const most = ['COR:MOST:H', 'COR:MOST:D', 'COR:MOST:A'].map((k) => sels.find((s) => s.key === k)!.odds);
-    expect(devig(most).overround).toBeGreaterThan(0.07);
+    expect(devig(most).overround).toBeGreaterThan(HOUSE_EDGE + 0.01);
     for (const s of sels) expect(s.odds).toBeLessThan(1 / s.fair);
     expect(sels.some((s) => s.key === 'CRD:3.5:O')).toBe(true);
   });

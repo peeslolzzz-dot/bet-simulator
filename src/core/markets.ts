@@ -222,7 +222,7 @@ export const isScoreKey = (key: string) => /^(1X2|OU|AH|BTTS|DC|CS|TT|DNB|WM|WTN
 /** Markets added from the goals model when a price source does not have them. */
 export const MODEL_ONLY_MARKETS = ['DC', 'CS', 'TT', 'DNB', 'WM', 'WTN', 'CLS', 'OE', 'EG', 'RB', 'RT'];
 /** Bookmakers take a bigger margin on correct score. */
-export const CS_MARGIN = 0.18;
+export const CS_MARGIN = 0.1;
 export const TT_LINES = [0.5, 1.5, 2.5];
 
 /** Settlement factor: amount returned per unit staked. */
@@ -278,9 +278,9 @@ export function roundOdds(o: number): number {
   return Math.round(o * 4) / 4;
 }
 
-/** Minimum bookmaker margin (overround) on every market: the house edge. With 5 % the
- *  expected return is about 95 kr per 100 kr staked, like a real bookmaker. */
-export const HOUSE_EDGE = 0.05;
+/** Minimum bookmaker margin (overround) on every market: the house edge. With 3 % the
+ *  expected return is about $97 per $100 staked, like a sharp bookmaker. */
+export const HOUSE_EDGE = 0.03;
 
 /** Odds rounded *down* to the usual price grid, so rounding never favours the player. */
 export function roundOddsDown(o: number): number {

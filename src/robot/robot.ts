@@ -22,7 +22,8 @@ import { nameSim, parseEvent, parseSummary, type EspnEvent } from './espn';
 import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMatch, type HttpGet, type OpenData, type OpenState } from './open';
 import { findBbcEvent } from './bbc';
 import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
-import { expectedGoals, fitRatings } from './ratings';
+import { accuracyOf, trackResults, type Accuracy, type Track } from './accuracy';
+import { expectedGoals, fitRatings, matchStrength, shotValue } from './ratings';
 import { challengeDay, pickChallenge, type Challenges } from '../core/challenge';
 import { nationKey, nationRows, NATIONS_URL, parseNations, tameNations, type NationResult } from './nations';
 
@@ -32,8 +33,12 @@ const D = 24 * H;
 /** Fixtures are kept this long after kick-off, so results reach the app even after a break. */
 const KEEP_MS = 21 * D;
 const HISTORY_MS = 330 * D;
+/** football-data.co.uk history behind the league ratings: two seasons and the current one. */
+const FD_HISTORY_MS = 730 * D;
+/** Dixon–Coles low-score correction (draws and 1–0 / 0–1 results), from tests on past seasons. */
+const RHO = -0.08;
 /** Margin on match odds priced from ratings (no bookmaker prices). */
-const MODEL_MARGIN = 0.06;
+const MODEL_MARGIN = 0.03;
 /**
  * Every price is made by the app itself, from its own team ratings. Bookmaker prices (The Odds
  * API, football-data.co.uk's odds columns) are no longer read, so nothing depends on a key, a
@@ -80,6 +85,8 @@ export interface RobotState {
   nations?: { at: number; res: NationResult[] };
   /** The daily challenge's matches, chosen once a day. */
   challenges?: Challenges;
+  /** Finished matches with the chances our odds gave (src/robot/accuracy.ts). */
+  track?: Track;
 }
 
 export interface LsQueued {
@@ -120,6 +127,8 @@ export interface RobotStatus {
   spent: number;
   activeLeagues: LeagueCode[];
   log: string[];
+  /** How the odds did on recently finished matches. */
+  accuracy?: Accuracy;
 }
 
 /** One row of a league table. */
@@ -1021,22 +1030,43 @@ export async function runRobot(opts: {
     return best;
   }
 
+  // One match listed twice (two sources naming a team differently, e.g. "1. FC Köln" and "FC
+  // Cologne"): both copies point at the same football-data teams. Keep one, with both links.
+  {
+    const seen = new Map<string, Fixture>();
+    let merged = 0;
+    for (const f of [...fixtures.values()].sort((a, b) => (a.source === 'ls' ? 1 : 0) - (b.source === 'ls' ? 1 : 0))) {
+      if (f.status !== 'scheduled' || !f.ref?.fdH || !f.ref?.fdA) continue;
+      const k = `${f.league}|${f.ref.fdH}|${f.ref.fdA}`;
+      const keep = seen.get(k);
+      if (!keep || Math.abs(keep.kickoff - f.kickoff) > 3 * H) {
+        seen.set(k, f);
+        continue;
+      }
+      const ref = { ...f.ref, ...keep.ref };
+      const next = { ...keep, ref };
+      fixtures.set(keep.id, next);
+      seen.set(k, next);
+      fixtures.delete(f.id);
+      merged++;
+    }
+    if (merged) log(`${merged} matches listed twice, merged`);
+  }
+
   // 5. Price upcoming matches
   const ratings = fitRatings(
     Object.values(st.matches).map((m) => ({ h: m.h, a: m.a, hg: m.hg, ag: m.ag, t: m.t })),
     now,
   );
-  // the same from football-data.co.uk (goals blended with expected goals), for fixtures linked to it
-  const fdHist = Object.values(st.open?.fd ?? {}).filter((m) => now - m.t < HISTORY_MS);
+  // the same from football-data.co.uk, for fixtures linked to it: goals blended with shots on
+  // target (turned into goals at each league's rate) and expected goals where the files have them.
+  // Tested on three past seasons, this predicts results clearly better than goals alone.
+  const fdHist = Object.values(st.open?.fd ?? {}).filter((m) => now - m.t < FD_HISTORY_MS);
+  const perShot = shotValue(fdHist);
   const fdRatings = fitRatings(
-    fdHist.map((m) => ({
-      h: `fd:${m.h}`,
-      a: `fd:${m.a}`,
-      hg: m.hx !== undefined ? 0.5 * m.hg + 0.5 * m.hx : m.hg,
-      ag: m.ax !== undefined ? 0.5 * m.ag + 0.5 * m.ax : m.ag,
-      t: m.t,
-    })),
+    fdHist.map((m) => ({ h: `fd:${m.h}`, a: `fd:${m.a}`, ...matchStrength(m, perShot), t: m.t, g: m.dv })),
     now,
+    { halfLifeDays: 240, prior: 3, leaguePrior: true },
   );
   const fdStats = {
     matches: Object.fromEntries(fdHist.map((m, i) => [String(i), { lg: m.dv, t: m.t, h: `fd:${m.h}`, a: `fd:${m.a}`, hg: m.hg, ag: m.ag, st: { c: m.c, k: m.k, p: [] } } as HistMatch])),
@@ -1090,7 +1120,7 @@ export async function runRobot(opts: {
         if (!marketAt) fixtures.set(f.id, { ...f, selections: [] });
         continue;
       }
-      model = { lh: r4(xg.lh), la: r4(xg.la), rho: -0.05 };
+      model = { lh: r4(xg.lh), la: r4(xg.la), rho: RHO };
       main = modelSelections(model, MODEL_MARGIN);
     }
     const fdH = f.ref?.fdH ? String(f.ref.fdH) : undefined,
@@ -1167,6 +1197,10 @@ export async function runRobot(opts: {
     if (Date.parse(d) < now - 30 * D) delete st.challenges[d];
     else if (Date.parse(d) > now - 14 * D) challenges[d] = ids;
   }
+
+  // 8. How the odds did
+  st.track = trackResults(st.track ?? {}, fixtures.values(), now);
+  status.accuracy = accuracyOf(st.track);
 
   status.feedOk = espnOk > 0;
   status.sources = [...sources];

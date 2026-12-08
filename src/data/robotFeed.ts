@@ -3,6 +3,7 @@
 import type { Fixture } from '../core/types';
 import { nameSim } from '../robot/espn';
 import type { LiveData, RobotStatus } from '../robot/robot';
+import { useCups } from '../state/cups';
 import { useSlip } from '../state/slip';
 import { db, kvGet, kvSet } from './db';
 import { ApiError } from './http';
@@ -96,6 +97,8 @@ async function dropStale(data: LiveData) {
   const ids = new Set(stale.map((f) => f.id));
   const used = new Set<string>();
   await db.bets.each((b) => b.legs.forEach((l) => ids.has(l.fixtureId) && !l.result && used.add(l.fixtureId)));
+  // friends cups point at matches by id too
+  for (const c of Object.values(useCups.getState().cups)) for (const m of c.matches) if (ids.has(m.id)) used.add(m.id);
   const moved = new Map<string, string>();
   await db.transaction('rw', db.fixtures, async () => {
     for (const f of stale) {
@@ -120,4 +123,21 @@ async function dropStale(data: LiveData) {
 export function followMove(f: Fixture, next: Fixture | undefined): Fixture {
   if (!next) return f;
   return { ...f, status: next.status, score: next.score, stats: next.stats ?? f.stats, timeline: next.timeline ?? f.timeline, kickoff: next.kickoff, updatedAt: next.updatedAt };
+}
+
+/**
+ * The matches of a friends cup as they stand now: an old copy leads to the match's new copy, and
+ * a match this device never had under that id is found by its teams and kick-off.
+ */
+export async function cupFixtures(list: { id: string; h: string; a: string; k: number }[]): Promise<(Fixture | undefined)[]> {
+  const rows = await db.fixtures.bulkGet(list.map((m) => m.id));
+  return Promise.all(
+    list.map(async (m, i) => {
+      let f = rows[i];
+      if (typeof f?.ref?.movedTo === 'string') f = (await db.fixtures.get(f.ref.movedTo)) ?? f;
+      if (f) return f;
+      const near = await db.fixtures.where('kickoff').between(m.k - 2 * DAY, m.k + 2 * DAY, true, true).toArray();
+      return near.find((x) => !x.ref?.hiddenBy && nameSim(x.home.name, m.h) >= 0.5 && nameSim(x.away.name, m.a) >= 0.5);
+    }),
+  );
 }

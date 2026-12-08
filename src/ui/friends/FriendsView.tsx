@@ -8,8 +8,8 @@ import { create } from 'zustand';
 import { MAX_CUP_MATCHES, shortLink, newCup, outcome, points, sides, standings, suggestMatches, tableText, type Cup, type CupMatch, type CupMode, type Outcome } from '../../core/cup';
 import { LEAGUE } from '../../core/leagues';
 import type { Fixture } from '../../core/types';
-import { db } from '../../data/db';
 import { useLive } from '../../data/liveFeed';
+import { cupFixtures } from '../../data/robotFeed';
 import { useI18n } from '../../i18n';
 import { useCups } from '../../state/cups';
 import { cloud, logIn, useAccount } from '../../cloud/account';
@@ -271,7 +271,8 @@ export function BackBar({ title, action }: { title: string; action?: React.React
 
 function useResults(cup: Cup, now: number) {
   const ids = cup.matches.map((m) => m.id);
-  const stored = useLiveQuery(() => db.fixtures.bulkGet(ids), [ids.join(','), Math.floor(now / 60_000)]);
+  // follows a match the robot now lists under another id
+  const stored = useLiveQuery(() => cupFixtures(cup.matches), [ids.join(','), Math.floor(now / 60_000)]);
   const live = useLive((s) => s.map);
   return useMemo(() => {
     const res: Record<string, Outcome> = {};
@@ -296,6 +297,7 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
   const remove = useCups((s) => s.remove);
   const go = useFriendsNav((s) => s.go);
   const { res, fx, live } = useResults(cup, now);
+  const liveOf = (id: string) => live[fx[id]?.id ?? id];
   const table = standings(cup, res);
   const account = useAccount((s) => s.user);
   const online = !!cup.code;
@@ -463,7 +465,7 @@ function CupView({ cup, now }: { cup: Cup; now: number }) {
         <h2 className="display px-4 pt-4 text-[15px] font-semibold">{t('cup.yourPicks')}</h2>
         <ul className="divide-y divide-line px-4">
           {cup.matches.map((m) => (
-            <MatchRow key={m.id} cup={cup} m={m} me={myId} now={now} r={res[m.id]} fx={fx[m.id]} liveScore={live[m.id]?.score} minute={live[m.id]?.minute} onPick={(p) => onPick(m.id, p)} />
+            <MatchRow key={m.id} cup={cup} m={m} me={myId} now={now} r={res[m.id]} fx={fx[m.id]} liveScore={liveOf(m.id)?.score} minute={liveOf(m.id)?.minute} onPick={(p) => onPick(m.id, p)} />
           ))}
         </ul>
       </section>
