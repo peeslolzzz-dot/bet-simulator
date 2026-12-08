@@ -23,6 +23,7 @@ import { divOf, displayName, fdMatchId, fdTeam, FD_DIVS, loadOpenData, type FdMa
 import { findBbcEvent } from './bbc';
 import { lsDay, lsDayUrl, lsUrl, parseLsDay, parseLsDetails, parseLsResults, parseLsScoreboard, type LsEvent, type LsResult } from './livescore';
 import { accuracyOf, trackResults, type Accuracy, type Track } from './accuracy';
+import { oddsProblems } from './sanity';
 import { cupExpectedGoals, expectedGoals, fitRatings, latestLeague, matchStrength, shotValue } from './ratings';
 import { challengeDay, pickChallenge, type Challenges } from '../core/challenge';
 import { nationKey, nationRows, NATIONS_URL, parseNations, tameNations, type NationResult } from './nations';
@@ -37,6 +38,8 @@ const HISTORY_MS = 330 * D;
 const FD_HISTORY_MS = 730 * D;
 /** Dixon–Coles low-score correction (draws and 1–0 / 0–1 results), from tests on past seasons. */
 const RHO = -0.08;
+/** Most goals a match is ever expected to have. */
+const MAX_GOALS_EXPECTED = 4.4;
 /** Margin on match odds priced from ratings (no bookmaker prices). */
 const MODEL_MARGIN = 0.03;
 /**
@@ -131,6 +134,8 @@ export interface RobotStatus {
   log: string[];
   /** How the odds did on recently finished matches. */
   accuracy?: Accuracy;
+  /** Prices that look far from reality (src/robot/sanity.ts). */
+  problems?: string[];
 }
 
 /** One row of a league table. */
@@ -245,15 +250,23 @@ function teamMatches(st: RobotState, team: string, now: number): HistMatch[] {
 /**
  * Players likely to play, with their expected share of the team's goals. A player's share per
  * appearance starts near 1 % and needs real goals to grow (a defender's one lucky goal, or a
- * reserve goalkeeper's single game, does not make him a likely scorer), and is scaled by how often
- * he played in the team's last six matches.
+ * reserve goalkeeper's single game, does not make him a likely scorer). It is scaled by how likely
+ * he is to play (every one of the last three matches: surely), and the shares of the players
+ * likely to play are then brought to 90 % of the team's goals, so the goals of a missing striker
+ * go to the ones who play.
  */
 export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: number, minMatches = 1): Player[] {
   const ms = teamMatches(st, team, now).filter((m) => m.st?.p.length);
   if (ms.length < minMatches) return [];
   const last = ms.slice(0, 6);
   const recent = new Set<string>();
-  for (const m of ms.slice(0, 3)) for (const [id, s] of m.st!.p) if ((s === 0 ? m.h : m.a) === team) recent.add(id);
+  const inLast3 = new Map<string, number>();
+  for (const m of ms.slice(0, 3))
+    for (const [id, s] of m.st!.p)
+      if ((s === 0 ? m.h : m.a) === team) {
+        recent.add(id);
+        inLast3.set(id, (inLast3.get(id) ?? 0) + 1);
+      }
   const agg = new Map<string, { g: number; G: number; n: number; b: number; bn: number; lately: number }>();
   for (const m of ms) {
     const teamGoals = m.h === team ? m.hg : m.ag;
@@ -280,18 +293,24 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
       id,
       name: st.names[id],
       team: side,
-      share: ((a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * (a.lately / last.length),
+      share: ((a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * Math.max(a.lately / last.length, (inLast3.get(id) ?? 0) / Math.min(3, ms.length)),
       // cards per appearance, pulled towards a typical 0.15 while there are few matches
       ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
     }));
-  // the listed players cannot score more than the team (own goals and others make up the rest)
+  // the players likely to play score 90 % of the team's goals (own goals and late substitutes the
+  // rest): a missing striker's goals go to the others; never more than doubled with little data
   const total = list.reduce((x, p) => x + p.share, 0);
-  if (total > 0.92) list = list.map((p) => ({ ...p, share: (p.share * 0.92) / total }));
-  return list
+  if (total > 0) {
+    const k = Math.min(0.9 / total, 2);
+    list = list.map((p) => ({ ...p, share: p.share * k }));
+  }
+  const kept = list
     .map((p) => ({ ...p, share: r4(p.share) }))
     .filter((p) => p.share >= 0.03 || (p.card ?? 0) >= 0.12)
     .sort((x, y) => y.share - x.share)
     .slice(0, 16);
+  // too little player data to tell who scores: no goalscorer prices rather than misleading ones
+  return kept.reduce((x, p) => x + p.share, 0) < 0.6 ? [] : kept;
 }
 
 function teamRates(st: RobotState, team: string, now: number) {
@@ -1147,7 +1166,9 @@ export async function runRobot(opts: {
         if (!marketAt) fixtures.set(f.id, { ...f, selections: [] });
         continue;
       }
-      model = { lh: r4(xg.lh), la: r4(xg.la), rho: RHO };
+      // never more goals than real matches have (a rating far off for one side, e.g. a mismatch)
+      const cap = Math.min(1, MAX_GOALS_EXPECTED / (xg.lh + xg.la));
+      model = { lh: r4(xg.lh * cap), la: r4(xg.la * cap), rho: RHO };
       main = modelSelections(model, MODEL_MARGIN);
     }
     const fdH = f.ref?.fdH ? String(f.ref.fdH) : undefined,
@@ -1225,7 +1246,11 @@ export async function runRobot(opts: {
     else if (Date.parse(d) > now - 14 * D) challenges[d] = ids;
   }
 
-  // 8. How the odds did
+  // 8. Checks on the prices (src/robot/sanity.ts)
+  status.problems = oddsProblems(fixtures.values(), now).slice(0, 30);
+  if (status.problems.length) log(`Odds check: ${status.problems.length} problems, e.g. ${status.problems.slice(0, 3).join('; ')}`);
+
+  // 9. How the odds did
   st.track = trackResults(st.track ?? {}, fixtures.values(), now);
   status.accuracy = accuracyOf(st.track);
 

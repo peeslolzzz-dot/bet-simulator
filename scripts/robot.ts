@@ -104,4 +104,5 @@ if (loopInfo) {
   console.log(`Matchday loop: ${busy ? 'matches on or just over' : 'nothing on'}, ${changed} matches changed`);
 }
 if (data.status.error) console.log(`::warning::Data robot: ${data.status.error}`);
+if (data.status.problems?.length) console.log(`::warning::Odds check: ${data.status.problems.length} prices look wrong, e.g. ${data.status.problems.slice(0, 3).join('; ')}`);
 if (data.status.oddsError) console.log(`::warning::Data robot (odds): ${data.status.oddsError}`);
