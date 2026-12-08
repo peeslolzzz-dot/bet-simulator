@@ -9,7 +9,7 @@ import { afH2H, fetchAfResults, refreshApiFootball } from './apiFootball';
 import { db, kvGet, kvSet } from './db';
 import type { H2HRow, StandingRow } from './demo/generator';
 import { fetchOaScores, refreshOddsApi } from './oddsApi';
-import { refreshFromRobot } from './robotFeed';
+import { followMove, refreshFromRobot } from './robotFeed';
 import { ROBOT_REFRESH_MS } from '../state/settings';
 
 // ---------- profile & bankroll ----------
@@ -41,6 +41,12 @@ export async function fixtureMap(_profile: Profile, ids: string[], _now?: number
   const map = new Map<string, Fixture>();
   const rows = await db.fixtures.bulkGet(ids);
   rows.forEach((f) => f && map.set(f.id, f));
+  // old copies of a match the robot now lists under another id: follow the new copy
+  const moved = rows.filter((f) => typeof f?.ref?.movedTo === 'string') as Fixture[];
+  if (moved.length) {
+    const next = await db.fixtures.bulkGet(moved.map((f) => String(f.ref!.movedTo)));
+    moved.forEach((f, i) => map.set(f.id, followMove(f, next[i])));
+  }
   return map;
 }
 

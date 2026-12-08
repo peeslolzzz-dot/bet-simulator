@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { balanceOf } from '../core/bankroll';
 import type { Bet, Fixture, LedgerEntry, Profile } from '../core/types';
 import { db } from '../data/db';
+import { fixtureMap } from '../data/sync';
 import { nowFor, sourceOf, useSettings } from '../state/settings';
 
 /** Current time. Re-renders every 30 s. */
@@ -43,7 +44,10 @@ export function useFixtures(now: number): { list: Fixture[]; loading: boolean } 
 export function useFixtureLookup(ids: string[], list: Fixture[], now: number): Map<string, Fixture> {
   const mode = useSettings((s) => s.mode);
   const key = ids.join('|');
-  const stored = useLiveQuery<(Fixture | undefined)[]>(() => (mode === 'live' && ids.length ? db.fixtures.bulkGet(ids) : Promise.resolve([])), [mode, key]);
+  const stored = useLiveQuery<(Fixture | undefined)[]>(
+    () => (mode === 'live' && ids.length ? fixtureMap('live', ids).then((m) => ids.map((id) => m.get(id))) : Promise.resolve([])),
+    [mode, key],
+  );
   return useMemo(() => {
     const m = new Map<string, Fixture>();
     for (const f of list) m.set(f.id, f);

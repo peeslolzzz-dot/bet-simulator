@@ -1,6 +1,9 @@
 // Reads data/live.json, which the GitHub data robot publishes next to the app, and stores its
 // fixtures (with odds and results) locally. No API key is needed in the browser.
+import type { Fixture } from '../core/types';
+import { nameSim } from '../robot/espn';
 import type { LiveData, RobotStatus } from '../robot/robot';
+import { useSlip } from '../state/slip';
 import { db, kvGet, kvSet } from './db';
 import { ApiError } from './http';
 
@@ -53,9 +56,68 @@ export async function refreshFromRobot(now: number): Promise<{ fixtures: number;
       }
     });
   }
+  await dropStale(data);
   if (data.tables) await kvSet('robot:tables', data.tables);
   if (data.challenges) await kvSet('robot:challenges', data.challenges);
   const info: FeedInfo = { generatedAt: data.generatedAt, status: data.status, fixtures: data.fixtures.length, checkedAt: now };
   await kvSet('robot:info', info);
   return { fixtures: data.fixtures.length, withOdds: data.fixtures.filter((f) => f.status === 'scheduled' && f.selections.length).length, info };
+}
+
+const DAY = 86_400_000;
+const FINAL = new Set(['finished', 'cancelled', 'abandoned', 'awarded']);
+
+/** The published copy of the same match: same league, close kick-off, same teams. */
+export function findTwin(old: Fixture, list: Fixture[]): Fixture | undefined {
+  const same = (a?: string | number, b?: string | number) => a !== undefined && a === b;
+  return list.find(
+    (f) =>
+      f.id !== old.id &&
+      f.league === old.league &&
+      Math.abs(f.kickoff - old.kickoff) <= 3 * DAY &&
+      ((same(f.ref?.ls, old.ref?.ls) ||
+        (same(f.ref?.lsH, old.ref?.lsH) && same(f.ref?.lsA, old.ref?.lsA)) ||
+        (same(f.ref?.fdH, old.ref?.fdH) && same(f.ref?.fdA, old.ref?.fdA))) ||
+        (nameSim(f.home.name, old.home.name) >= 0.5 && nameSim(f.away.name, old.away.name) >= 0.5)),
+  );
+}
+
+/**
+ * The robot sometimes lists a match under a new id (when it moves to another source). The file
+ * holds every match of the last three weeks, so a match from that time that is missing from it
+ * is an old copy: removed, or kept hidden and pointing at the new copy while a prediction is on it.
+ */
+async function dropStale(data: LiveData) {
+  const fresh = new Set(data.fixtures.map((f) => f.id));
+  const browser = new Set(((await kvGet<LiveData>('browser:live'))?.fixtures ?? []).map((f) => f.id));
+  const stored = await db.fixtures.where('kickoff').above(data.generatedAt - 20 * DAY).toArray();
+  const stale = stored.filter((f) => !fresh.has(f.id) && !browser.has(f.id) && f.source !== 'espn' && f.source !== 'demo' && !FINAL.has(f.status));
+  if (!stale.length) return;
+  const ids = new Set(stale.map((f) => f.id));
+  const used = new Set<string>();
+  await db.bets.each((b) => b.legs.forEach((l) => ids.has(l.fixtureId) && !l.result && used.add(l.fixtureId)));
+  const moved = new Map<string, string>();
+  await db.transaction('rw', db.fixtures, async () => {
+    for (const f of stale) {
+      const twin = findTwin(f, data.fixtures);
+      if (twin) moved.set(f.id, twin.id);
+      if (!used.has(f.id)) await db.fixtures.delete(f.id);
+      else if (f.ref?.movedTo !== twin?.id || !f.ref?.hiddenBy)
+        await db.fixtures.put({ ...f, ref: { ...f.ref, hiddenBy: twin?.id ?? 'gone', ...(twin ? { movedTo: twin.id } : {}) } });
+    }
+  });
+  // picks in the slip move to the new copy
+  const items = useSlip.getState().items;
+  if (items.some((it) => moved.has(it.fixtureId))) {
+    const next = items
+      .map((it) => (moved.has(it.fixtureId) ? { ...it, fixtureId: moved.get(it.fixtureId)! } : it))
+      .filter((it, i, all) => all.findIndex((x) => x.fixtureId === it.fixtureId) === i);
+    useSlip.setState({ items: next });
+  }
+}
+
+/** An old copy with a prediction on it takes its result and live state from the new copy. */
+export function followMove(f: Fixture, next: Fixture | undefined): Fixture {
+  if (!next) return f;
+  return { ...f, status: next.status, score: next.score, stats: next.stats ?? f.stats, timeline: next.timeline ?? f.timeline, kickoff: next.kickoff, updatedAt: next.updatedAt };
 }
