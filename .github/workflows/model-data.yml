@@ -8,6 +8,17 @@ jobs:
   get:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: LiveScore results of the last two years (with competitions, for the cup ratings)
+        run: |
+          mkdir -p fd
+          cd repo && npm ci --no-audit --no-fund >/dev/null
+          npx vite-node scripts/lshistory.ts 730 ../fd/ls.json
       - run: |
           mkdir -p fd
           UA="Mozilla/5.0 (compatible; football-simulator-robot)"

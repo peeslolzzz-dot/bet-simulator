@@ -134,11 +134,23 @@ const RATING_STAGE = new RegExp(
     ')$',
 );
 
-/** A finished regular-time result for the ratings: [kick-off, home id, away id, home goals, away goals]. */
-export type LsResult = [number, string, string, number, number];
+/**
+ * A finished regular-time result for the ratings: [kick-off, home id, away id, home goals, away
+ * goals, competition]. The competition (see lsGroup) is missing in results stored before it was kept.
+ */
+export type LsResult = [number, string, string, number, number, string?];
+
+/** A result's competition: "cup" for the European cups, otherwise the league ("england/premier-league"). */
+export function lsGroup(ccd: unknown, scd: unknown): string {
+  const c = String(ccd ?? ''),
+    s = String(scd ?? '');
+  if (CUPS[c]) return 'cup';
+  if (c === 'belgium') return 'belgium'; // the league splits into play-off stages
+  return `${c}/${s}`;
+}
 
 /** Finished matches in a day's list from the covered and the rating leagues. */
-export function parseLsResults(json: any): Record<string, LsResult> {
+export function parseLsResults(json: any, names?: Record<string, string>): Record<string, LsResult> {
   const out: Record<string, LsResult> = {};
   for (const s of json?.Stages ?? []) {
     const stage = `${s?.Ccd}/${s?.Scd}`;
@@ -147,7 +159,11 @@ export function parseLsResults(json: any): Record<string, LsResult> {
     if (/qualif/.test(String(s?.Scd))) continue;
     for (const e of s?.Events ?? []) {
       const ev = toEvent(e, 'UCL');
-      if (ev?.status === 'finished' && ev.score && ev.hid && ev.aid) out[ev.id] = [ev.kickoff, ev.hid, ev.aid, ev.score.home, ev.score.away];
+      if (names && ev?.hid && ev.aid) {
+        names[ev.hid] = ev.home;
+        names[ev.aid] = ev.away;
+      }
+      if (ev?.status === 'finished' && ev.score && ev.hid && ev.aid) out[ev.id] = [ev.kickoff, ev.hid, ev.aid, ev.score.home, ev.score.away, lsGroup(s?.Ccd, s?.Scd)];
     }
   }
   return out;
