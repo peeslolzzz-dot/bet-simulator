@@ -1,7 +1,12 @@
 name: Download match history for model tests
 # Collects football-data.co.uk season files (results, shots, expected goals) on the model-data
 # branch, so changes to the odds model can be tested on past seasons.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Days of LiveScore results
+        default: '730'
 permissions:
   contents: write
 jobs:
@@ -18,7 +23,7 @@ jobs:
         run: |
           mkdir -p fd
           cd repo && npm ci --no-audit --no-fund >/dev/null
-          npx vite-node scripts/lshistory.ts 730 ../fd/ls.json
+          npx vite-node scripts/lshistory.ts "${{ inputs.days || 730 }}" ../fd/ls.json
       - run: |
           mkdir -p fd
           UA="Mozilla/5.0 (compatible; football-simulator-robot)"

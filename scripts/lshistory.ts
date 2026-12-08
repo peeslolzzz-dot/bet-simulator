@@ -10,6 +10,7 @@ const D = 86_400_000;
 const today = Date.parse(new Date().toISOString().slice(0, 10));
 const res: Record<string, LsResult> = {};
 const names: Record<string, string> = {};
+const seen = new Set<string>();
 let ok = 0,
   failed = 0;
 for (let i = 1; i <= days; i++) {
@@ -17,7 +18,16 @@ for (let i = 1; i <= days; i++) {
   try {
     const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; football-simulator-robot)' }, signal: AbortSignal.timeout(30_000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    Object.assign(res, parseLsResults(await r.json(), names));
+    const j = await r.json();
+    Object.assign(res, parseLsResults(j, names));
+    // competitions whose code the ratings may be missing (printed once)
+    for (const st of j?.Stages ?? []) {
+      const code = `${st?.Ccd}/${st?.Scd}`;
+      if (/eredivisie|netherlands|holland/i.test(code) && !seen.has(code)) {
+        seen.add(code);
+        console.log('stage', code, st?.Snm ?? '', st?.Cnm ?? '');
+      }
+    }
     ok++;
   } catch (e: any) {
     failed++;
