@@ -281,7 +281,8 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
   // the team's assists per goal (about 7 in 10 goals have one), from the matches with assists read
   let teamAssists = 0,
     teamGoalsA = 0,
-    withAssists = 0;
+    withAssists = 0,
+    withShots = 0;
   for (const m of ms) {
     const teamGoals = m.h === team ? m.hg : m.ag;
     const isLast = last.includes(m);
@@ -289,6 +290,7 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
       withAssists++;
       teamGoalsA += teamGoals;
     }
+    if (m.st!.s) withShots++;
     for (const [id, s, g, b, as, sh, so] of m.st!.p) {
       if ((s === 0 ? m.h : m.a) !== team) continue;
       const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0, lately: 0, as: 0, AG: 0, an: 0, sh: 0, so: 0, sg: 0, sn: 0 };
@@ -318,7 +320,8 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
   const PRIOR_GOALS = 6,
     PRIOR_SHARE = 0.01;
   // assists and shots need a few matches of the team, and of the player, with them read
-  const assistsKnown = withAssists >= 3 && teamGoalsA > 0;
+  const assistsKnown = withAssists >= 6 && teamGoalsA >= 5;
+  const shotsKnown = withShots >= 5;
   let list = [...agg.entries()]
     .filter(([id]) => recent.has(id) && st.names[id])
     .map(([id, a]) => {
@@ -331,10 +334,10 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         // cards per appearance, pulled towards a typical 0.15 while there are few matches
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
         // share of the team's goals he sets up, like the goals share
-        ...(assistsKnown && a.an >= 2 ? { assist: ((a.as + PRIOR_SHARE * PRIOR_GOALS) / (a.AG + PRIOR_GOALS)) * plays } : {}),
+        ...(assistsKnown && a.an >= 3 ? { assist: ((a.as + PRIOR_SHARE * PRIOR_GOALS) / (a.AG + PRIOR_GOALS)) * plays } : {}),
         // shots per appearance that are not goals: on target (saved) and off target or blocked,
         // pulled towards a quiet 0.15 and 0.35 while there are few matches
-        ...(a.sn >= 3 ? { saved: r4((Math.max(0, a.so - a.sg) + 0.15 * 3) / (a.sn + 3) * plays), missed: r4((a.sh - a.so + 0.35 * 3) / (a.sn + 3) * plays) } : {}),
+        ...(shotsKnown && a.sn >= 3 ? { saved: r4((Math.max(0, a.so - a.sg) + 0.15 * 3) / (a.sn + 3) * plays), missed: r4((a.sh - a.so + 0.35 * 3) / (a.sn + 3) * plays) } : {}),
       };
     });
   // the players likely to play score 90 % of the team's goals (own goals and late substitutes the
@@ -357,7 +360,11 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     .sort((x, y) => y.share - x.share)
     .slice(0, 16);
   // too little player data to tell who scores: no goalscorer prices rather than misleading ones
-  return kept.reduce((x, p) => x + p.share, 0) < 0.35 ? [] : kept;
+  if (kept.reduce((x, p) => x + p.share, 0) < 0.35) return [];
+  // the same for assists: the listed players set up most of the goals, or no assist prices
+  const setUp = kept.reduce((x, p) => x + (p.assist ?? 0), 0);
+  if (setUp > 0 && (setUp < 0.4 || setUp > 0.85)) return kept.map(({ assist: _, ...p }) => p);
+  return kept;
 }
 
 /**
