@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { modelSelections } from '../core/markets';
 import { propSelections } from '../core/props';
 import type { Fixture, Player } from '../core/types';
-import { emptyState, teamPlayers, type HistMatch, type RobotState } from './robot';
+import { balanceShares, emptyState, teamPlayers, type HistMatch, type RobotState } from './robot';
 import { oddsProblems } from './sanity';
 
 const D = 86_400_000;
@@ -62,5 +62,21 @@ describe('odds checks', () => {
     const model = { lh: 3.2, la: 1.6, rho: -0.08 };
     const fx = { id: 'y', source: 'ls', league: 'UCL', kickoff: now + D, home: { id: 'a', name: 'A' }, away: { id: 'b', name: 'B' }, status: 'scheduled', selections: modelSelections(model, 0.03), updatedAt: now, model } as Fixture;
     expect(oddsProblems([fx], now)[0]).toMatch(/goals expected/);
+  });
+});
+
+describe('balanced goalscorer shares', () => {
+  it('brings each team to 90 % of its goals, whatever the source', () => {
+    const ps: Player[] = [
+      { id: 'a', name: 'A', team: 'H', share: 0.6 },
+      { id: 'b', name: 'B', team: 'H', share: 0.6 },
+      { id: 'c', name: 'C', team: 'A', share: 0.3 },
+      { id: 'd', name: 'D', team: 'A', share: 0.15 },
+    ];
+    const out = balanceShares(ps);
+    const sum = (s: 'H' | 'A') => out.filter((p) => p.team === s).reduce((x, p) => x + p.share, 0);
+    expect(sum('H')).toBeCloseTo(0.9, 3);
+    expect(sum('A')).toBeCloseTo(0.9, 3);
+    expect(out.find((p) => p.id === 'c')!.share).toBeCloseTo(0.6, 3);
   });
 });

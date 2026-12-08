@@ -310,7 +310,23 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     .sort((x, y) => y.share - x.share)
     .slice(0, 16);
   // too little player data to tell who scores: no goalscorer prices rather than misleading ones
-  return kept.reduce((x, p) => x + p.share, 0) < 0.6 ? [] : kept;
+  return kept.reduce((x, p) => x + p.share, 0) < 0.35 ? [] : kept;
+}
+
+/**
+ * Every source the same way: each team's listed players share 90 % of its goals (own goals and
+ * unlisted players the rest). Fantasy Premier League's figures, for example, can add up to more
+ * than the team scores.
+ */
+export function balanceShares(players: Player[]): Player[] {
+  const out: Player[] = [];
+  for (const side of ['H', 'A'] as const) {
+    const list = players.filter((p) => p.team === side);
+    const sum = list.reduce((x, p) => x + p.share, 0);
+    const k = sum > 0 ? Math.min(2.5, 0.9 / sum) : 1;
+    out.push(...list.map((p) => ({ ...p, share: r4(p.share * k) })));
+  }
+  return out;
 }
 
 function teamRates(st: RobotState, team: string, now: number) {
@@ -1186,6 +1202,7 @@ export async function runRobot(opts: {
       // both teams from one source, or none
       players = own[0].length && own[1].length ? [...own[0], ...own[1]] : fromLs[0].length && fromLs[1].length ? [...fromLs[0], ...fromLs[1]] : [];
     }
+    players = balanceShares(players);
     let props = propModel(st, f.home.id, f.away.id, now);
     // corners and cards: football-data.co.uk's longer history where it also settles them, else
     // LiveScore's (which settles them for every league, the Champions League included)
