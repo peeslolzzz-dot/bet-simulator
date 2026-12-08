@@ -29,8 +29,13 @@ export function oddsProblems(list: Iterable<Fixture>, now: number): string[] {
       const withAssist = ps.filter((p) => p.assist !== undefined);
       const assists = withAssist.reduce((a, p) => a + p.assist!, 0);
       if (withAssist.length >= 5 && (assists < 0.35 || assists > 1.1)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players set up ${(assists * 100).toFixed(0)} % of the goals`);
-      // a team has about 8 to 20 shots a match; one player rarely averages more than 6
-      const shots = ps.reduce((a, p) => a + (p.saved ?? 0) + (p.missed ?? 0) + p.share * lam, 0);
+      // a team has about 8 to 20 shots a match; one player rarely averages more than 6. Shot rates
+      // are per appearance, so count the 13 biggest shooters (about who plays)
+      const shots = ps
+        .map((p) => (p.saved ?? 0) + (p.missed ?? 0) + p.share * lam)
+        .sort((a, b) => b - a)
+        .slice(0, 13)
+        .reduce((a, x) => a + x, 0);
       const most = Math.max(0, ...ps.map((p) => (p.saved ?? 0) + (p.missed ?? 0)));
       if (ps.some((p) => p.saved !== undefined) && (shots > 24 || most > 6)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players shoot ${shots.toFixed(1)} times, the most ${most.toFixed(1)}`);
     }
