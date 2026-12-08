@@ -276,7 +276,7 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         recent.add(id);
         inLast3.set(id, (inLast3.get(id) ?? 0) + 1);
       }
-  type Agg = { g: number; G: number; n: number; b: number; bn: number; lately: number; as: number; AG: number; an: number; sh: number; so: number; sg: number; sn: number };
+  type Agg = { g: number; G: number; n: number; b: number; bn: number; lately: number; as: number; AG: number; an: number; sh: number; so: number; sn: number };
   const agg = new Map<string, Agg>();
   // the team's assists per goal (about 7 in 10 goals have one), from the matches with assists read
   let teamAssists = 0,
@@ -293,7 +293,7 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     if (m.st!.s) withShots++;
     for (const [id, s, g, b, as, sh, so] of m.st!.p) {
       if ((s === 0 ? m.h : m.a) !== team) continue;
-      const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0, lately: 0, as: 0, AG: 0, an: 0, sh: 0, so: 0, sg: 0, sn: 0 };
+      const a = agg.get(id) ?? { g: 0, G: 0, n: 0, b: 0, bn: 0, lately: 0, as: 0, AG: 0, an: 0, sh: 0, so: 0, sn: 0 };
       a.g += g;
       a.G += teamGoals;
       a.n++;
@@ -309,9 +309,9 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         teamAssists += as ?? 0;
       }
       if (m.st!.s && sh !== undefined && so !== undefined) {
-        a.sh += sh;
-        a.so += so;
-        a.sg += g;
+        // one wild match (six headers from corners) counts as at most 4 saved and 5 other shots
+        a.so += Math.min(so - Math.min(g, so), 4);
+        a.sh += Math.min(sh - so, 5);
         a.sn++;
       }
       agg.set(id, a);
@@ -335,9 +335,9 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
         // share of the team's goals he sets up, like the goals share
         ...(assistsKnown && a.an >= 3 ? { assist: ((a.as + PRIOR_SHARE * PRIOR_GOALS) / (a.AG + PRIOR_GOALS)) * plays } : {}),
-        // shots per appearance that are not goals: on target (saved) and off target or blocked,
+        // shots per appearance that are not goals (`so`: saved, `sh`: off target or blocked),
         // pulled towards a quiet 0.15 and 0.35 while there are few matches
-        ...(shotsKnown && a.sn >= 3 ? { saved: r4((Math.max(0, a.so - a.sg) + 0.15 * 3) / (a.sn + 3) * plays), missed: r4((a.sh - a.so + 0.35 * 3) / (a.sn + 3) * plays) } : {}),
+        ...(shotsKnown && a.sn >= 3 ? { saved: r4(((a.so + 0.15 * 3) / (a.sn + 3)) * plays), missed: r4(((a.sh + 0.35 * 3) / (a.sn + 3)) * plays) } : {}),
       };
     });
   // the players likely to play score 90 % of the team's goals (own goals and late substitutes the

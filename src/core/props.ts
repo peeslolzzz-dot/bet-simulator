@@ -133,18 +133,28 @@ function binomPmf(n: number, p: number): number[] {
   }
   return out;
 }
-/** P(Poisson(l) >= n). */
-function poisTail(l: number, n: number): number {
-  if (n <= 0) return 1;
-  let below = 0,
-    p = Math.exp(-l);
-  for (let k = 0; k < n; k++) {
-    below += p;
-    p = (p * l) / (k + 1);
-  }
-  return Math.max(0, 1 - below);
-}
 const SHOTS_MAX = 14;
+/**
+ * A player's shot counts vary more from match to match than a Poisson count (a quiet game, then
+ * six shots): negative binomial with this shape (variance = mean + mean² / shape).
+ */
+export const SHOTS_SHAPE = 2.5;
+function nbPmf(mean: number, n: number): number[] {
+  const r = SHOTS_SHAPE,
+    q = mean / (r + mean);
+  const out: number[] = [];
+  let p = Math.pow(r / (r + mean), r);
+  for (let k = 0; k <= n; k++) {
+    out.push(p);
+    p = (p * (k + r) * q) / (k + 1);
+  }
+  return out;
+}
+function nbTail(mean: number, n: number): number {
+  if (n <= 0) return 1;
+  const pm = nbPmf(mean, n - 1);
+  return Math.max(0, 1 - pm.reduce((a, b) => a + b, 0));
+}
 
 /**
  * Probability that every goal, assist and shot selection of ONE player wins, given the final score
@@ -195,11 +205,10 @@ export function playerProbGiven(keys: string[], fx: Fixture, h: number, a: numbe
     // shots: his goals, plus saved shots, plus shots off target or blocked
     if (needShots) {
       let q = 0;
-      let px = Math.exp(-pl.saved!);
-      for (let x = 0; x <= SHOTS_MAX; x++) {
-        if (k + x >= needOn) q += px * poisTail(pl.missed!, needAll - k - x);
-        px = (px * pl.saved!) / (x + 1);
-      }
+      const px = nbPmf(pl.saved!, SHOTS_MAX);
+      // the last bucket: SHOTS_MAX or more
+      px[SHOTS_MAX] = Math.max(0, 1 - px.slice(0, SHOTS_MAX).reduce((a, b) => a + b, 0));
+      for (let x = 0; x <= SHOTS_MAX; x++) if (k + x >= needOn) q += px[x] * nbTail(pl.missed!, needAll - k - x);
       w *= Math.min(1, q);
     }
     p += w;
