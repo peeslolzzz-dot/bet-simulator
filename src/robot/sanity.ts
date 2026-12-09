@@ -19,11 +19,12 @@ export function oddsProblems(list: Iterable<Fixture>, now: number): string[] {
       const ps = (f.players ?? []).filter((p) => p.team === side);
       if (ps.length < 5) continue;
       const sum = ps.reduce((a, p) => a + p.share * (p.plays ?? 1), 0);
-      if (sum < 0.6 || sum > 0.95) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players share ${(sum * 100).toFixed(0)} % of the goals`);
-      // a team expected to score twice has a scorer near even money, not only long shots
+      if (sum < 0.6 || sum > 1.1) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players share ${(sum * 100).toFixed(0)} % of the goals`);
+      // a team expected to score twice has a scorer at short odds, not only long shots (teams that
+      // share their goals around, like a best scorer with 12 % of them, are near 4.2)
       const lam = side === 'H' ? f.model.lh : f.model.la;
       const best = Math.min(...ps.map((p) => f.selections.find((s) => s.key === `SC:ANY:${p.id}`)?.odds ?? Infinity));
-      if (lam >= 2 && isFinite(best) && best > 4) out.push(`${name}: best ${side === 'H' ? f.home.name : f.away.name} goalscorer at ${best}`);
+      if (lam >= 2 && isFinite(best) && best > 5) out.push(`${name}: best ${side === 'H' ? f.home.name : f.away.name} goalscorer at ${best}`);
       // assists: about 6 in 10 goals have one (shares given they play, weighted by how likely)
       const withAssist = ps.filter((p) => p.assist !== undefined);
       const assists = withAssist.reduce((a, p) => a + p.assist! * (p.plays ?? 1), 0);

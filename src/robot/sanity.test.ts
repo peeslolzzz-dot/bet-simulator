@@ -31,7 +31,7 @@ describe('odds checks', () => {
     expect(ps.find((p) => p.id === 'star')?.plays ?? 0).toBeLessThan(0.15);
     const sum = ps.reduce((a, p) => a + p.share * (p.plays ?? 1), 0);
     expect(sum).toBeGreaterThan(0.8);
-    expect(sum).toBeLessThanOrEqual(0.9001);
+    expect(sum).toBeLessThanOrEqual(1.1);
     const share = (id: string) => ps.find((p) => p.id === id)?.share ?? 0;
     expect(share('w1')).toBeGreaterThan(share('d1'));
     expect(share('gk')).toBeLessThan(0.03);
@@ -67,7 +67,7 @@ describe('odds checks', () => {
 });
 
 describe('balanced goalscorer shares', () => {
-  it('brings each team to 90 % of its goals, whatever the source', () => {
+  it('brings each team to 97 % of its goals, whatever the source', () => {
     const ps: Player[] = [
       { id: 'a', name: 'A', team: 'H', share: 0.6 },
       { id: 'b', name: 'B', team: 'H', share: 0.6 },
@@ -76,8 +76,11 @@ describe('balanced goalscorer shares', () => {
     ];
     const out = balanceShares(ps);
     const sum = (s: 'H' | 'A') => out.filter((p) => p.team === s).reduce((x, p) => x + p.share, 0);
-    expect(sum('H')).toBeCloseTo(0.9, 3);
-    expect(sum('A')).toBeCloseTo(0.9, 3);
-    expect(out.find((p) => p.id === 'c')!.share).toBeCloseTo(0.6, 3);
+    expect(sum('H')).toBeCloseTo(0.97, 3);
+    expect(sum('A')).toBeCloseTo(0.97, 3);
+    expect(out.find((p) => p.id === 'c')!.share).toBeCloseTo(0.6467, 3);
+    // with how likely each one is to play: hardly scaled down (the shares are given he plays)
+    const sure = balanceShares(ps.map((p) => ({ ...p, plays: 1 })));
+    expect(sure.find((p) => p.id === 'a')!.share).toBeCloseTo(0.54, 3);
   });
 });

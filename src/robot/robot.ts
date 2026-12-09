@@ -403,11 +403,11 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.1 * (a.so + pr.saved[pos] * 5)) / (a.sn + 5)), missed: r4((1.1 * (a.sh + pr.missed[pos] * 5)) / (a.sn + 5)) } : {}),
       };
     });
-  // the players likely to play (weighted by how likely) score 90 % of the team's goals (own goals
+  // the players likely to play (weighted by how likely) score 97 % of the team's goals (own goals
   // the rest): a missing striker's goals go to the others; never more than doubled
   const total = list.reduce((x, p) => x + p.share * p.plays, 0);
   if (total > 0) {
-    const k = Math.min(0.9 / total, 2);
+    const k = Math.min(Math.max(SHARE_SUM / total, 0.9), 2);
     list = list.map((p) => ({ ...p, share: p.share * k }));
   }
   // the same for assists: the players likely to play (weighted by how likely) set up 95 % of the
@@ -438,13 +438,23 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
  * unlisted players the rest). Fantasy Premier League's figures, for example, can add up to more
  * than the team scores.
  */
+/**
+ * The players who play score about 97 % of a team's goals (own goals the rest; measured on the
+ * stored matches, where the shares of who played add up to 0.99 on average). Lists are scaled
+ * towards it: up when a scorer is missing, but hardly down, as how likely each one is to play is
+ * only a rough guess and the shares themselves are right given he plays.
+ */
+export const SHARE_SUM = 0.97;
+
 export function balanceShares(players: Player[]): Player[] {
   const out: Player[] = [];
   for (const side of ['H', 'A'] as const) {
     const list = players.filter((p) => p.team === side);
     // shares are given the player plays: weighted by how likely he is to
     const sum = list.reduce((x, p) => x + p.share * (p.plays ?? 1), 0);
-    const k = sum > 0 ? Math.min(2.5, 0.9 / sum) : 1;
+    // without how likely each one is to play (Fantasy Premier League's lists), all the way
+    const lo = list.some((p) => p.plays !== undefined) ? 0.9 : 0;
+    const k = sum > 0 ? Math.min(2.5, Math.max(lo, SHARE_SUM / sum)) : 1;
     out.push(...list.map((p) => ({ ...p, share: r4(p.share * k) })));
   }
   return out;
