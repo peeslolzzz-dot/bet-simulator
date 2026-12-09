@@ -301,7 +301,7 @@ describe('goalscorer shares', () => {
       ag: 0,
       st: { p: [['striker', 0, i < 8 ? 1 : 0], ['mid', 0, i === 0 ? 1 : 0], ...(i === 0 ? [['keeper2', 0, 0] as [string, 0, number]] : [])] },
     };
-  const st = { ...emptyState(now), matches, names: { striker: 'Striker', mid: 'Mid', keeper2: 'Keeper' } } as RobotState;
+  const st = { ...emptyState(now), matches, names: { striker: 'Striker', mid: 'Mid', keeper2: 'Keeper' }, pos: { keeper2: 1 } } as RobotState;
   it('gives the scorer a big share, a one-goal player a small one, a one-game reserve none', () => {
     const list = teamPlayers(st, 'T', 'H', now);
     const share = (id: string) => list.find((p) => p.id === id)?.share ?? 0;

@@ -320,12 +320,14 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
   const last = ms.slice(0, 6);
   const recent = new Set<string>();
   const inLast3 = new Map<string, number>();
-  for (const m of ms.slice(0, 3))
+  // the squad: everyone who played in the last five matches
+  ms.slice(0, 5).forEach((m, i) => {
     for (const [id, s] of m.st!.p)
       if ((s === 0 ? m.h : m.a) === team) {
         recent.add(id);
-        inLast3.set(id, (inLast3.get(id) ?? 0) + 1);
+        if (i < 3) inLast3.set(id, (inLast3.get(id) ?? 0) + 1);
       }
+  });
   type Agg = { g: number; G: number; n: number; b: number; bn: number; lately: number; as: number; AG: number; an: number; sh: number; so: number; sn: number };
   const agg = new Map<string, Agg>();
   // the team's assists per goal (about 7 in 10 goals have one), from the matches with assists read
@@ -377,7 +379,8 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
   let list = [...agg.entries()]
     .filter(([id]) => recent.has(id) && st.names[id])
     .map(([id, a]) => {
-      const plays = Math.max(a.lately / last.length, (inLast3.get(id) ?? 0) / Math.min(3, ms.length));
+      // missed the last three: likely injured or dropped, listed but hardly counted on
+      const plays = inLast3.has(id) ? Math.max(a.lately / last.length, inLast3.get(id)! / Math.min(3, ms.length)) : (0.25 * a.lately) / last.length;
       const pos = st.pos?.[id] ?? 0;
       return {
         id,
@@ -385,8 +388,9 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         team: side,
         // pulled towards his position's average share (a defender's one goal does not make him a
         // likely scorer; a forward's quiet spell does not make him an unlikely one); without a
-        // known position towards 1 %
-        share: (st.pos?.[id] ? (a.g + pr.goal[pos] * GOAL_PRIOR) / (a.G + GOAL_PRIOR) : (a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS)) * plays,
+        // known position towards 1 %. Given he plays: a bet on a player who does not is void
+        share: st.pos?.[id] ? (a.g + pr.goal[pos] * GOAL_PRIOR) / (a.G + GOAL_PRIOR) : (a.g + PRIOR_SHARE * PRIOR_GOALS) / (a.G + PRIOR_GOALS),
+        pos,
         // cards per appearance, pulled towards a typical 0.15 while there are few matches
         ...(a.bn >= 3 ? { card: r4((a.b + 0.15 * 4) / (a.bn + 4)) } : {}),
         plays,
@@ -399,9 +403,9 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
         ...(shotsKnown && a.sn >= 3 ? { saved: r4((1.1 * (a.so + pr.saved[pos] * 5)) / (a.sn + 5)), missed: r4((1.1 * (a.sh + pr.missed[pos] * 5)) / (a.sn + 5)) } : {}),
       };
     });
-  // the players likely to play score 90 % of the team's goals (own goals and late substitutes the
-  // rest): a missing striker's goals go to the others; never more than doubled with little data
-  const total = list.reduce((x, p) => x + p.share, 0);
+  // the players likely to play (weighted by how likely) score 90 % of the team's goals (own goals
+  // the rest): a missing striker's goals go to the others; never more than doubled
+  const total = list.reduce((x, p) => x + p.share * p.plays, 0);
   if (total > 0) {
     const k = Math.min(0.9 / total, 2);
     list = list.map((p) => ({ ...p, share: p.share * k }));
@@ -414,16 +418,18 @@ export function teamPlayers(st: RobotState, team: string, side: 'H' | 'A', now: 
     const k = Math.max(0.5, Math.min((perGoal * 0.95) / assistTotal, 2));
     list = list.map((p) => (p.assist === undefined ? p : { ...p, assist: r4(p.assist * k) }));
   }
-  const kept = list
-    .map(({ plays: _, ...p }) => ({ ...p, share: r4(p.share) }))
-    .filter((p) => p.share >= 0.03 || (p.card ?? 0) >= 0.12 || (p.assist ?? 0) >= 0.04 || (p.saved ?? 0) + (p.missed ?? 0) >= 0.8)
+  // the squad, goalkeepers only for their cards; likeliest scorers first
+  const kept: Player[] = list
+    .filter((p) => (p.pos !== 1 && p.share >= 0.012) || (p.card ?? 0) >= 0.12)
     .sort((x, y) => y.share - x.share)
-    .slice(0, 16);
+    .slice(0, 22)
+    .map(({ pos: _, ...p }) => ({ ...p, share: r4(p.share), plays: r4(p.plays) }));
+  const likely = (f: (p: Player) => number) => kept.reduce((x, p) => x + f(p) * (p.plays ?? 1), 0);
   // too little player data to tell who scores: no goalscorer prices rather than misleading ones
-  if (kept.reduce((x, p) => x + p.share, 0) < 0.35) return [];
+  if (likely((p) => p.share) < 0.35) return [];
   // the same for assists: the listed players set up most of the goals, or no assist prices
-  const setUp = kept.reduce((x, p) => x + (p.assist ?? 0), 0);
-  if (setUp > 0 && (setUp < 0.35 || setUp > 1.1)) return kept.map(({ assist: _, ...p }) => p);
+  const setUp = likely((p) => p.assist ?? 0);
+  if (setUp > 0 && (setUp < 0.35 || setUp > 0.85)) return kept.map(({ assist: _, ...p }) => p);
   return kept;
 }
 
@@ -436,7 +442,8 @@ export function balanceShares(players: Player[]): Player[] {
   const out: Player[] = [];
   for (const side of ['H', 'A'] as const) {
     const list = players.filter((p) => p.team === side);
-    const sum = list.reduce((x, p) => x + p.share, 0);
+    // shares are given the player plays: weighted by how likely he is to
+    const sum = list.reduce((x, p) => x + p.share * (p.plays ?? 1), 0);
     const k = sum > 0 ? Math.min(2.5, 0.9 / sum) : 1;
     out.push(...list.map((p) => ({ ...p, share: r4(p.share * k) })));
   }

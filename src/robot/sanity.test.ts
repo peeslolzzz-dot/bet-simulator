@@ -27,8 +27,9 @@ function history(): RobotState {
 describe('odds checks', () => {
   it('shares a missing striker’s goals among the players who play', () => {
     const ps = teamPlayers(history(), 'T', 'H', now);
-    expect(ps.some((p) => p.id === 'star')).toBe(false);
-    const sum = ps.reduce((a, p) => a + p.share, 0);
+    // the injured star is listed (a bet on him is void if he does not play) but hardly counted on
+    expect(ps.find((p) => p.id === 'star')?.plays ?? 0).toBeLessThan(0.15);
+    const sum = ps.reduce((a, p) => a + p.share * (p.plays ?? 1), 0);
     expect(sum).toBeGreaterThan(0.8);
     expect(sum).toBeLessThanOrEqual(0.9001);
     const share = (id: string) => ps.find((p) => p.id === id)?.share ?? 0;

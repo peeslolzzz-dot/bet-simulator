@@ -18,17 +18,16 @@ export function oddsProblems(list: Iterable<Fixture>, now: number): string[] {
     for (const side of ['H', 'A'] as const) {
       const ps = (f.players ?? []).filter((p) => p.team === side);
       if (ps.length < 5) continue;
-      const sum = ps.reduce((a, p) => a + p.share, 0);
+      const sum = ps.reduce((a, p) => a + p.share * (p.plays ?? 1), 0);
       if (sum < 0.6 || sum > 0.95) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players share ${(sum * 100).toFixed(0)} % of the goals`);
       // a team expected to score twice has a scorer near even money, not only long shots
       const lam = side === 'H' ? f.model.lh : f.model.la;
       const best = Math.min(...ps.map((p) => f.selections.find((s) => s.key === `SC:ANY:${p.id}`)?.odds ?? Infinity));
       if (lam >= 2 && isFinite(best) && best > 4) out.push(`${name}: best ${side === 'H' ? f.home.name : f.away.name} goalscorer at ${best}`);
-      // assists: about 6 in 10 goals have one (the listed players' shares, given they play, can add
-      // up to a little more: not all of them play)
+      // assists: about 6 in 10 goals have one (shares given they play, weighted by how likely)
       const withAssist = ps.filter((p) => p.assist !== undefined);
-      const assists = withAssist.reduce((a, p) => a + p.assist!, 0);
-      if (withAssist.length >= 5 && (assists < 0.35 || assists > 1.1)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players set up ${(assists * 100).toFixed(0)} % of the goals`);
+      const assists = withAssist.reduce((a, p) => a + p.assist! * (p.plays ?? 1), 0);
+      if (withAssist.length >= 5 && (assists < 0.35 || assists > 0.85)) out.push(`${name}: ${side === 'H' ? f.home.name : f.away.name} players set up ${(assists * 100).toFixed(0)} % of the goals`);
       // a team has about 8 to 20 shots a match; one player rarely averages more than 6. Shot rates
       // are per appearance, so count the 13 biggest shooters (about who plays)
       const shots = ps

@@ -276,7 +276,7 @@ export function propSelections(fx: Fixture): Selection[] {
       for (const kind of [...(pl.assist !== undefined ? PS_ASSIST_KINDS : []), ...(pl.saved !== undefined && pl.missed !== undefined ? PS_SHOT_KINDS : [])]) {
         const key = keyPS(kind, pl.id);
         const p = propProb(key, fx);
-        if (p !== null) add(key, p, PROP_MARGIN.PS, 151);
+        if (p !== null) add(key, p, PROP_MARGIN.PS, 251);
       }
   }
   for (const [market, lines, margin] of [

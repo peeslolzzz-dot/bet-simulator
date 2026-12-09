@@ -40,6 +40,8 @@ export interface Player {
   team: 'H' | 'A';
   /** Share of the team's goals this player scores when he plays (0..1). */
   share: number;
+  /** How likely he is to play (0..1), when known; the other figures are given that he plays. */
+  plays?: number;
   /** Expected cards (yellow or red) per appearance, when known. */
   card?: number;
   /** Share of the team's goals this player sets up (assists), when known. */
