@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { balanceOf } from '../core/bankroll';
 import type { Bet, Fixture, LedgerEntry, Profile } from '../core/types';
 import { db } from '../data/db';
+import { oneCopyEach } from '../data/robotFeed';
 import { fixtureMap } from '../data/sync';
 import { nowFor, sourceOf, useSettings } from '../state/settings';
 
@@ -34,6 +35,7 @@ export function useFixtures(now: number): { list: Fixture[]; loading: boolean } 
             .above(minute * 60_000 - 6 * 3600_000)
             .filter((f) => (provider === 'robot' ? (f.source === 'espn' || f.source === 'oddsapi' || f.source === 'fd' || f.source === 'ls') && !f.ref?.hiddenBy : f.source === sourceOf(provider)) && leagues.includes(f.league))
             .sortBy('kickoff')
+            .then(oneCopyEach)
         : Promise.resolve([] as Fixture[]),
     [mode, provider, leagues.join(','), Math.floor(minute / 5)],
   );

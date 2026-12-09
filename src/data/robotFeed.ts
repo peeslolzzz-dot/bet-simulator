@@ -84,6 +84,35 @@ export function findTwin(old: Fixture, list: Fixture[]): Fixture | undefined {
 }
 
 /**
+ * The match list shows each match once, whatever its sources (the published robot file, this
+ * browser's own ESPN copy, an old copy under another id): copies are the same league, the same
+ * teams and kick-off within a day. The copy kept: one that has started or finished, then the
+ * published one with players, then the one with the most markets, then the newest.
+ */
+export function oneCopyEach(list: Fixture[]): Fixture[] {
+  const rank = (f: Fixture) => [f.status === 'scheduled' ? 0 : 1, f.source !== 'espn' && f.players?.length ? 1 : 0, f.selections.length, f.updatedAt ?? 0];
+  const better = (a: Fixture, b: Fixture) => {
+    const x = rank(a),
+      y = rank(b);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+    return false;
+  };
+  const kept: Fixture[] = [];
+  for (const f of list) {
+    const i = kept.findIndex(
+      (k) =>
+        k.league === f.league &&
+        Math.abs(k.kickoff - f.kickoff) <= DAY &&
+        (k.home.id === f.home.id || nameSim(k.home.name, f.home.name) >= 0.5) &&
+        (k.away.id === f.away.id || nameSim(k.away.name, f.away.name) >= 0.5),
+    );
+    if (i < 0) kept.push(f);
+    else if (better(f, kept[i])) kept[i] = f;
+  }
+  return kept;
+}
+
+/**
  * The robot sometimes lists a match under a new id (when it moves to another source). The file
  * holds every match of the last three weeks, so a match from that time that is missing from it
  * is an old copy: removed, or kept hidden and pointing at the new copy while a prediction is on it.
