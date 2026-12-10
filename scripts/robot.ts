@@ -100,8 +100,17 @@ if (loopInfo) {
       (f.kickoff > now - 3 * 3600_000 && f.kickoff < now + 10 * 60_000 && (f.status === 'scheduled' || f.status === 'live')) ||
       (f.status === 'finished' && f.kickoff > now - 3 * 3600_000 && !f.stats?.played?.length),
   );
-  writeFileSync(loopInfo, JSON.stringify({ busy, changed }));
-  console.log(`Matchday loop: ${busy ? 'matches on or just over' : 'nothing on'}, ${changed} matches changed`);
+  // a match within the next 12 hours, or one over in the last 12 without its line-ups yet: the
+  // workflow keeps starting the next run itself (GitHub's own hourly schedule skips many hours)
+  const soon =
+    busy ||
+    data.fixtures.some(
+      (f) =>
+        (f.status === 'scheduled' && f.kickoff > now - 3 * 3600_000 && f.kickoff < now + 12 * 3600_000) ||
+        (f.status === 'finished' && f.kickoff > now - 12 * 3600_000 && !f.stats?.played?.length),
+    );
+  writeFileSync(loopInfo, JSON.stringify({ busy, soon, changed }));
+  console.log(`Matchday loop: ${busy ? 'matches on or just over' : soon ? 'matches later today' : 'nothing on'}, ${changed} matches changed`);
 }
 if (data.status.error) console.log(`::warning::Data robot: ${data.status.error}`);
 if (data.status.problems?.length) console.log(`::warning::Odds check: ${data.status.problems.length} prices look wrong, e.g. ${data.status.problems.slice(0, 3).join('; ')}`);

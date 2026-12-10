@@ -3,29 +3,41 @@ name: Deploy to GitHub Pages
 # Builds the app, runs the data robot (src/robot: free sources, optional bookmaker prices from
 # The Odds API) and publishes everything to the gh-pages branch, which GitHub Pages serves.
 # Runs on every push to main, every hour, and on demand (Actions → Run workflow). While matches
-# are on or just over, the hourly run keeps the robot going every few minutes for about 50
-# minutes, publishing whenever results change, so predictions settle soon after the whistle.
+# are on or just over, a run keeps the robot going every few minutes for about 50 minutes,
+# publishing whenever results change, so predictions settle soon after the whistle. GitHub skips
+# many of the hourly runs, so while there are matches within 12 hours each run starts the next
+# one itself (a "chain" run), and the schedule only restarts it after quiet days.
 on:
   push:
     branches: [main]
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      chain:
+        description: Keep the robot going (started by the run before)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: write
 
 # never run two at once (both would publish). A push or a manual run replaces a running
-# matchday loop (it runs the robot itself; the next hourly run starts the loop again);
-# a scheduled run waits for the one before it.
+# matchday loop (it runs the robot itself and starts the loop again when it ends); scheduled and
+# chain runs wait for the one before them.
 concurrency:
   group: pages
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.chain) }}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LOOP_INFO: ${{ github.workspace }}/../loop.json
     steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -80,8 +92,7 @@ jobs:
       - name: Run the data robot and publish (again every few minutes while matches are on)
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-          LOOP_INFO: ${{ runner.temp }}/loop.json
-          LOOP_MINUTES: ${{ github.event_name == 'schedule' && '50' || '0' }}
+          LOOP_MINUTES: ${{ (github.event_name == 'schedule' || inputs.chain) && '50' || '0' }}
         run: |
           prev="$RUNNER_TEMP/prev"
           deadline=$((SECONDS + LOOP_MINUTES * 60))
@@ -110,8 +121,12 @@ jobs:
               echo "Published"
             fi
             cp dist/data/live.json dist/data/robot-state.json "$prev/"
-            if [ "$busy" != true ] || [ $((SECONDS + 180)) -ge $deadline ]; then break; fi
-            sleep 150
+            # every 2.5 minutes while matches are on, every 10 while they are later today
+            if [ "$busy" = true ]; then pause=150
+            elif [ "$(node -p "require(process.env.LOOP_INFO).soon")" = true ]; then pause=600
+            else break; fi
+            if [ $((SECONDS + pause + 30)) -ge $deadline ]; then break; fi
+            sleep $pause
           done
           if [ $dirty = 1 ]; then
             wait=$((300 - (SECONDS - last)))
@@ -119,3 +134,19 @@ jobs:
             publish
             echo "Published"
           fi
+      - name: Start the next run while matches are near
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f "$LOOP_INFO" ] || [ "$(node -p "require(process.env.LOOP_INFO).soon")" != true ]; then
+            echo "No matches within 12 hours: the hourly schedule starts the robot again"
+            exit 0
+          fi
+          # never more than one chain run every 10 minutes, even if the robot fails at once
+          if [ "${{ inputs.chain }}" = true ]; then
+            wait=$((STARTED + 600 - $(date +%s)))
+            [ $wait -gt 0 ] && sleep $wait
+          fi
+          gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f chain=true
+          echo "Started the next run"
