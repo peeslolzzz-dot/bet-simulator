@@ -1,0 +1,61 @@
+name: Reset a stored game
+# Starts one stored game over at once, as Settings → Start over does after its 72 hours: real-match
+# predictions and money history before now are dropped (every device on the account drops them
+# too), and the bankroll is back to the starting amount. Friends, cups and the profile stay.
+# Prints money totals and match names only, nothing personal. Dry run unless "apply" is ticked.
+on:
+  workflow_dispatch:
+    inputs:
+      game: { description: 'Short game code from "Inspect stored games"', required: true }
+      apply: { description: 'Save the reset (otherwise only show what it would do)', type: boolean, default: false }
+permissions:
+  contents: read
+env:
+  SA: ${{ secrets.FIREBASE_SA || secrets.FIRENAME_SA || secrets.FIRENAME__SA }}
+  GAME: ${{ inputs.game }}
+  APPLY: ${{ inputs.apply }}
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reset
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          export T=$(gcloud auth print-access-token); rm -f "$RUNNER_TEMP/sa.json"
+          cat > r.py <<'PY'
+          import json, base64, gzip, hashlib, os, time, datetime, urllib.request
+          from zoneinfo import ZoneInfo
+          T, GAME, APPLY = os.environ['T'], os.environ['GAME'], os.environ['APPLY'] == 'true'
+          base = 'https://firestore.googleapis.com/v1/projects/pitch-87f7c/databases/(default)/documents/users'
+          req = lambda url, data=None, method='GET': json.load(urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})))
+          docs, tok = [], ''
+          while True:
+              r = req(base + '?pageSize=100' + (('&pageToken=' + tok) if tok else ''))
+              docs += r.get('documents', []); tok = r.get('nextPageToken')
+              if not tok: break
+          docs = [d for d in docs if hashlib.sha1(d['name'].encode()).hexdigest()[:6] == GAME]
+          assert len(docs) == 1, 'game not found'
+          d = docs[0]
+          g = json.loads(gzip.decompress(base64.b64decode(d['fields']['game']['bytesValue'])))
+          live = lambda g: [e for e in g['ledger'] if e['profile'] == 'live']
+          f = lambda t: datetime.datetime.utcfromtimestamp(t / 1000).strftime('%Y-%m-%d %H:%M')
+          print('before: balance', round(sum(e['amount'] for e in live(g)), 2), 'predictions', sum(b['profile'] == 'live' for b in g['bets']))
+          for b in g['bets']:
+              if b['profile'] == 'live' and b['status'] == 'open':
+                  print('  open', f(b['placedAt']), 'stake', b['stake'], [l['home'] + ' - ' + l['away'] for l in b['legs']])
+          now = int(time.time() * 1000)
+          today = datetime.datetime.now(ZoneInfo('Europe/Oslo')).strftime('%Y-%m-%d')
+          n = dict(g)
+          n['bets'] = [b for b in g['bets'] if b['profile'] != 'live']
+          n['ledger'] = [e for e in g['ledger'] if e['profile'] != 'live'] + [{'profile': 'live', 'ts': now, 'type': 'start', 'amount': 10000}]
+          n['resetAt'] = {**g.get('resetAt', {}), 'live': now}
+          n['allowance'] = {**g.get('allowance', {}), 'live': max(today, g.get('allowance', {}).get('live', ''))}
+          print('after: balance', round(sum(e['amount'] for e in live(n)), 2), 'predictions', sum(b['profile'] == 'live' for b in n['bets']))
+          if not APPLY:
+              print('dry run: nothing saved'); raise SystemExit(0)
+          body = json.dumps({'fields': {'game': {'bytesValue': base64.b64encode(gzip.compress(json.dumps(n, separators=(',', ':')).encode())).decode()}, 'at': {'timestampValue': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, 'v': {'integerValue': '1'}}}).encode()
+          req('https://firestore.googleapis.com/v1/' + d['name'] + '?updateMask.fieldPaths=game&updateMask.fieldPaths=at&updateMask.fieldPaths=v', body, 'PATCH')
+          print('saved')
+          PY
+          python3 r.py
