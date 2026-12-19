@@ -1,0 +1,63 @@
+/* The plain pages next to the app: predictions, guides. Same colours as the app. */
+:root { --bg: #0a0f0c; --panel: #111a14; --line: #1f2c23; --ink: #e8f0ea; --soft: #c9d6cd; --faint: #93a59a; --lime: #c6f45a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+a { color: var(--lime); }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+.top { border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 2; }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 18px; }
+nav { display: flex; align-items: center; gap: 16px; font-size: 15px; }
+nav a { color: var(--soft); text-decoration: none; }
+nav a.play, .btn { background: var(--lime); color: #0a0f0c; font-weight: 700; border-radius: 999px; padding: 7px 14px; text-decoration: none; }
+.btn { display: inline-block; padding: 12px 20px; font-size: 16px; }
+main { padding: 28px 20px 40px; }
+h1 { font-size: clamp(28px, 6vw, 40px); line-height: 1.15; margin: 8px 0 8px; letter-spacing: -0.02em; }
+h2 { font-size: 20px; margin: 34px 0 10px; }
+h3 { font-size: 17px; margin: 24px 0 6px; }
+p, li { color: var(--soft); }
+.lead { font-size: 18px; }
+.muted, .meta, .crumbs { color: var(--faint); font-size: 14px; }
+.crumbs a { color: var(--faint); }
+section { margin-top: 8px; }
+.bar { margin: 12px 0; }
+.bar-l { display: flex; justify-content: space-between; font-weight: 600; }
+.track { height: 10px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 5px 0 3px; }
+.track i { display: block; height: 100%; background: var(--lime); border-radius: 999px; }
+.bar-s { color: var(--faint); font-size: 13px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; }
+.stat span { color: var(--faint); font-size: 13px; }
+.stat b { font-size: 22px; }
+.scroll { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 15px; }
+.tbl th, .tbl td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl thead th { color: var(--faint); font-weight: 500; font-size: 13px; }
+.tbl tbody th { font-weight: 600; }
+.form { font-family: ui-monospace, 'JetBrains Mono', monospace; letter-spacing: 0.1em; }
+.result { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 18px 0; }
+.result .score { font-size: 22px; font-weight: 600; }
+.result .score b { color: var(--lime); padding: 0 6px; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 26px 0; }
+.list { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.list li + li { border-top: 1px solid var(--line); }
+.list a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+.list a:hover { background: var(--panel); }
+.lg { font-size: 11px; font-weight: 700; color: var(--c); border: 1px solid var(--c); border-radius: 6px; padding: 1px 5px; min-width: 34px; text-align: center; }
+.teams { flex: 1; min-width: 0; }
+.teams em { color: var(--faint); font-style: normal; font-size: 13px; padding: 0 2px; }
+.t { color: var(--faint); font-size: 14px; }
+.pp { display: flex; gap: 4px; }
+.pp i { font-style: normal; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; min-width: 42px; text-align: center; }
+.cards { display: grid; gap: 12px; padding: 0; list-style: none; }
+.cards a { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; color: var(--ink); text-decoration: none; }
+.cards a b { display: block; font-size: 18px; margin-bottom: 4px; }
+.cards a span { color: var(--soft); }
+.note { background: var(--panel); border-left: 3px solid var(--lime); border-radius: 8px; padding: 12px 16px; }
+footer { border-top: 1px solid var(--line); padding-top: 18px; padding-bottom: 40px; font-size: 14px; }
+footer p { color: var(--faint); }
+@media (max-width: 560px) {
+  nav a:not(.play) { display: none; }
+  .t { display: none; }
+  .pp i { min-width: 36px; padding: 2px 4px; }
+}
